@@ -1,6 +1,6 @@
 # WOWIT OS (Mini Bare-Metal x86 Operating System)
 
-WOWIT OS adalah sistem operasi *bare-metal* 32-bit berbasis arsitektur x86 yang dibangun dari nol menggunakan bahasa C dan Assembly (NASM) tanpa bergantung pada *standard library* sistem operasi host (`stdio.h`, `stdlib.h`, `string.h`). Sistem operasi ini dirancang secara modular dengan dukungan *preemptive multitasking*, manajemen memori dinamis, sistem berkas virtual (RAMDisk), kontrol hak akses berbasis mode, serta aplikasi pengguna interaktif.
+WOWIT OS adalah sistem operasi *bare-metal* 32-bit berbasis arsitektur x86 yang dibangun dari nol menggunakan bahasa C dan Assembly (NASM) tanpa bergantung pada *standard library* sistem operasi host (`stdio.h`, `stdlib.h`, `string.h`). Sistem operasi ini dirancang secara modular dengan dukungan *preemptive multitasking*, manajemen memori dinamis, sistem berkas virtual (RAMDisk), penyimpanan permanen ATA, kontrol hak akses berbasis mode, serta aplikasi pengguna interaktif.
 
 ---
 
@@ -17,10 +17,10 @@ mini-os/
 │   └── linker.ld            # Tata letak segmen memori kernel
 ├── build/                   # Output kompilasi (diabaikan Git)
 ├── drivers/
+│   ├── ata.c / ata.h        # Driver ATA PIO 28-bit + format/checksum kas
 │   ├── keyboard.c           # Driver keyboard PS/2 (polling) + scroll mouse
 │   ├── timer.c              # Driver PIT 100 Hz + tick scheduler
-│   ├── vga.c                # Driver VGA teks, warna, kotak, dan helper pesan
-│   └── ata.c                # (Fase 6) Driver ATA PIO untuk penyimpanan permanen
+│   └── vga.c                # Driver VGA teks, warna, kotak, dan helper pesan
 ├── kernel/
 │   ├── include/             # Seluruh header antarmuka kernel
 │   ├── main.c               # Inisialisasi seluruh subsistem
@@ -39,6 +39,9 @@ mini-os/
 │   └── cli.c                # Input, splash, dan loop antarmuka
 ├── tests/
 │   └── tests.c              # Test harness seluruh subsistem
+├── docs/
+│   └── PREEMPTION.md        # Bukti alur preemption IRQ0 -> context switch
+├── disk.img                 # Disk ATA 1 MB (dibuat oleh make disk/run)
 ├── .gitignore
 └── Makefile                 # wildcard source, build, disk, run
 ```
@@ -47,112 +50,110 @@ mini-os/
 
 ## 2. Arsitektur Hak Akses (User Mode vs Kernel Mode)
 
-WOWIT OS menerapkan pemisahan lingkungan eksekusi menjadi dua tingkat hak akses untuk menjaga keamanan dan stabilitas sistem:
+WOWIT OS memisahkan lingkungan eksekusi menjadi dua tingkat hak akses. Perpindahan
+mode dilakukan langsung dari menu utama, tanpa kata sandi.
 
-### A. User Mode (`wowit-os>`)
-* **Status:** Mode bawaan (*default*) saat sistem pertama kali melakukan *booting*.
-* **Batasan:** Pengguna hanya dapat mengakses perintah dasar dan aplikasi pengguna. Akses ke pengujian sistem tingkat rendah, konfigurasi penjadwalan CPU, dan monitor thread dikunci.
-* **Proteksi Aplikasi:** Operasi sensitif (seperti penghapusan data pada aplikasi keuangan) dapat dibatasi oleh kebijakan izin (*Access Control List*) yang diatur dari Kernel Mode.
+### A. User Mode
+* **Status:** Mode bawaan saat sistem selesai *booting*.
+* **Akses:** Hanya aplikasi **WOWIT Kas** (catatan keuangan pribadi). Pengujian
+  tingkat rendah, penjadwalan CPU, memori, VFS, dan pengaturan izin tidak tersedia.
+* **Prompt:** `[USER] >` berwarna biru.
+* **Proteksi:** Operasi Kas (lihat/tambah/ubah/hapus/simpan) dapat dimatikan dari
+  Kernel Mode. Jika izin dimatikan, User Mode menolak dengan pesan
+  `[AKSES DITOLAK]`.
 
-### B. Kernel Mode (`wowit-kernel#`)
-* **Cara Akses:** Ketikkan perintah tersembunyi `kernel mode` pada prompt User Mode (`wowit-os>`). Perintah ini sengaja tidak ditampilkan pada menu `help` di User Mode.
-* **Autentikasi:** Sistem akan meminta kata sandi administrator (**Password default:** `wowit123`). Karakter yang diketik disensor menggunakan tanda bintang (`*`).
-* **Keamanan Percobaan:** Pengguna memiliki maksimal **3 kali percobaan** memasukkan password. Jika gagal sebanyak 3 kali berturut-turut, sistem memblokir akses dan mengembalikan pengguna secara paksa ke User Mode.
-* **Monitor Real-Time (`TAB`):** Saat berada di dalam Kernel Mode, menekan tombol **`TAB`** kapan saja akan menampilkan widget *overlay* **WOWIT OS Monitor** di pojok kanan atas layar secara *real-time* (menampilkan daftar TCB aktif, status, penggunaan memori dalam `KB`, waktu berjalan dalam detik/tick, serta sisa kapasitas Heap dan RAMDisk). Tekan **`TAB`** atau **`ESC`** kembali untuk menutup widget.
+### B. Kernel Mode
+* **Cara Akses:** Pilih menu `3. Kernel Mode` pada menu utama.
+* **Prompt:** `[KERNEL] #` berwarna merah.
+* **Isi Menu:** Round Robin (CPU preemptive), Mutex & Semaphore, Deadlock, Memori,
+  VFS, Security (izin), dan Daftar thread. Pilih `0` untuk kembali ke menu utama.
+* **Izin Interaktif:** Pada menu Security, ketik misalnya `hapus off`, `tambah on`,
+  lalu Enter. Daftar izin dicetak ulang setelah setiap perubahan.
 
 ---
 
-## 3. Daftar Perintah & Panduan Penggunaan
+## 3. Daftar Menu & Panduan Penggunaan
 
-### A. Perintah User Mode (`wowit-os>`)
-Perintah-perintah ini tersedia di User Mode dan tetap dapat dijalankan saat berada di dalam Kernel Mode:
+Semua menu memakai input **angka + Enter**. Angka yang tidak dikenal akan
+menghasilkan pesan kesalahan berwarna merah dan menu dicetak ulang.
 
-| Perintah | Deskripsi & Cara Penggunaan |
+### A. Menu Utama
+| Pilihan | Fungsi |
 | :--- | :--- |
-| `info` | Menampilkan informasi identitas sistem operasi, arsitektur, dan informasi pengembang. |
-| `kas` | Membuka sub-shell **Aplikasi Pencatat Keuangan** (`wowit-os/kas>`). |
-| `help` | Menampilkan daftar perintah yang tersedia pada mode saat ini. |
-| `exit` | Menghentikan sesi shell (atau keluar dari Kernel Mode kembali ke User Mode). |
-| `kernel mode` | *(Perintah Rahasia)* Meminta autentikasi password untuk masuk ke lingkungan administrator **Kernel Mode**. |
+| `1. Info OS` | Identitas sistem, mode aktif, tick timer, heap, RAMDisk, dan status disk ATA. |
+| `2. User Mode` | Membuka aplikasi WOWIT Kas (hanya fitur kas). |
+| `3. Kernel Mode` | Membuka menu pengujian dan konfigurasi kernel. |
 
-#### Perintah di dalam Sub-Shell Aplikasi Keuangan (`wowit-os/kas>`)
-| Perintah | Format & Contoh Penggunaan | Fungsi |
-| :--- | :--- | :--- |
-| `lihat` | `lihat` | Menampilkan seluruh daftar transaksi pemasukan, pengeluaran, dan total saldo. |
-| `tambah` | `tambah + 50000 Gaji` atau `tambah - 15000 Makan` | Mencatat transaksi pemasukan (`+`) atau pengeluaran (`-`) baru. |
-| `ubah` | `ubah 1 75000` | Mengubah nominal transaksi berdasarkan nomor ID. |
-| `hapus` | `hapus 1` | Menghapus transaksi berdasarkan nomor ID (tunduk pada aturan izin proteksi). |
-| `simpan` | `simpan` | Menyimpan data buku kas secara persisten ke berkas `kas.dat` di RAMDisk VFS. |
-| `6` | `6` | Ekspor ringkasan pemasukan, pengeluaran, dan saldo akhir ke `laporan_kas.txt` di RAMDisk VFS. |
-| `exit` | `exit` | Keluar dari sub-shell aplikasi keuangan kembali ke shell utama. |
-
-Seluruh operasi di atas dilindungi `kas_mutex`. Data transaksi dan saldo pribadi juga dipakai oleh uji `race`/`sync`, serta oleh dua resource `mutex_buku_kas` (tabel transaksi pribadi di RAM) dan `mutex_file_vfs` (`kas.dat`) pada perintah `deadlock`. |
-
----
-
-### B. Perintah Khusus Kernel Mode (`wowit-kernel#`)
-Perintah berikut hanya dapat diakses setelah berhasil masuk ke **Kernel Mode**:
-
-#### 1. Manajemen Proses, Thread, & Penjadwalan CPU
-| Perintah | Format & Contoh Penggunaan | Fungsi |
-| :--- | :--- | :--- |
-| `quantum` | `quantum` atau `quantum 10` | Melihat atau mengubah nilai *time quantum* Round Robin (1–1000 tick). |
-| `test-rr` | `test-rr AB` atau `test-rr A:150 B:80` | Menjalankan pengujian penjadwalan Round Robin dengan input subjek fleksibel sesuai quantum aktif. |
-| `rr-sim` | `rr-sim` | Menjalankan simulasi cepat Round Robin standar (4 task dengan burst 8 tick). |
-| `preempt-test` | `preempt-test` | Menguji *preemptive multitasking* nyata menggunakan interupsi timer hardware IRQ0 tanpa `yield` manual. |
-| `thread` | `thread` | Mendemonstrasikan siklus hidup thread dari state `NEW` hingga `TERMINATED` pada TCB asli. |
-| `threads` | `threads` | Menampilkan daftar seluruh thread yang terdaftar di tabel TCB kernel. |
-| `sched` | `sched` | Menguji mekanisme perpindahan konteks (*context switching*) antar-thread pada scheduler. |
-| `laporan` | `laporan` | Menjalankan pembuatan laporan keuangan secara konkuren oleh 2 thread terpisah. |
-
-#### 2. Sinkronisasi & Penanganan Deadlock
-| Perintah | Format & Contoh Penggunaan | Fungsi |
-| :--- | :--- | :--- |
-| `race` | `race` | Thread Catat Transaksi dan Thread Auto-Backup / Pemasukan Rutin menambah saldo pribadi tanpa `kas_mutex` → *lost update* nyata. |
-| `sync` | `sync` | Kedua thread pencatat keuangan pribadi menambah saldo dengan `kas_mutex` → saldo akhir akurat 100%. |
-| `semaphore` | `semaphore` | Menguji sinkronisasi akses sumber daya terbatas menggunakan *counting semaphore*. |
-| `deadlock` | `deadlock` | Thread Catat Transaksi (`mutex_buku_kas` → `mutex_file_vfs`) vs Thread Auto-Backup VFS (sebaliknya), deteksi *wait-for graph*, lalu pemulihan dengan *resource ordering* (alternatif: *trylock + backoff*). |
-
-#### 3. Manajemen Memori, Sistem Berkas (VFS), & Proteksi
-| Perintah | Format & Contoh Penggunaan | Fungsi |
-| :--- | :--- | :--- |
-| `memtest` | `memtest` | Menguji alokasi/dealokasi heap (`kmalloc`/`kfree`), pengujian *Out of Memory* (OOM), dan *coalescing*. |
-| `vfs` | `vfs` | Menjalankan pengujian otomatis siklus lengkap VFS (`create` $\rightarrow$ `read` $\rightarrow$ `update` $\rightarrow$ `delete`). |
-| `ls` | `ls` | Menampilkan daftar seluruh berkas yang tersimpan di dalam RAMDisk VFS beserta ukurannya. |
-| `touch` | `touch catatan.txt Halo_WOWIT` | Membuat atau memperbarui isi berkas di dalam RAMDisk VFS secara interaktif. |
-| `cat` | `cat catatan.txt` | Membaca dan mencetak isi berkas dari dalam RAMDisk VFS. |
-| `rm` | `rm catatan.txt` | Menghapus berkas dari dalam RAMDisk VFS. |
-| `protect` | `protect` | Menguji penegakan kontrol hak akses antara mode `USER` dan `KERNEL` beserta pencatatan *audit log*. |
-| `izin` | `izin` atau `izin hapus off` | Mengatur izin akses fitur aplikasi secara dinamis (contoh: melarang aksi `hapus` di User Mode). |
-| `log` | `log` | Menampilkan buku log aktivitas transaksi yang tercatat di kernel. |
-
-#### 4. Utilitas Sistem & Navigasi Layar
-| Perintah / Tombol | Fungsi |
+### B. Menu User Mode — WOWIT Kas
+| Pilihan | Fungsi |
 | :--- | :--- |
-| `clear` | Membersihkan seluruh tampilan dan riwayat layar terminal VGA. |
-| `echo <teks>` | Mencetak kembali teks argumen ke layar terminal. |
-| `reboot` | Melakukan *restart* sistem operasi secara penuh. |
-| `logout` | Keluar dari Kernel Mode dan kembali ke User Mode (`wowit-os>`). |
-| Tombol `TAB` | Membuka/menutup widget *real-time* **Thread & Memory Monitor** di pojok kanan atas (khusus Kernel Mode). |
-| `Page Up` / `Page Down` | Menggulir riwayat tampilan layar ke atas atau ke bawah (hingga 200 baris riwayat). |
-| *Mouse Scroll Wheel* | Menggulir tampilan layar ke atas atau ke bawah secara langsung menggunakan roda mouse / trackpad PS/2. |
+| `1. Lihat transaksi` | Menampilkan tabel transaksi dan saldo akhir. |
+| `2. Tambah` | Mencatat transaksi baru (keterangan, nominal, jenis). |
+| `3. Ubah` | Mengubah nominal berdasarkan ID transaksi. |
+| `4. Hapus` | Menghapus transaksi berdasarkan ID. |
+| `5. Simpan` | Menyimpan data ke disk ATA secara permanen (cadangan RAMDisk tetap dibuat). |
+| `0. Kembali` | Kembali ke menu utama. |
+
+Setiap perubahan (tambah/ubah/hapus) juga otomatis disimpan. Seluruh operasi Kas
+dilindungi `kas_mutex`. Data yang sama dipakai oleh uji `race`, `sync`, dan
+`deadlock` melalui dua resource: `mutex_buku_kas` (tabel di RAM) dan
+`mutex_file_vfs` (berkas `kas.dat` di RAMDisk).
+
+### C. Menu Kernel Mode
+| Pilihan | Fungsi |
+| :--- | :--- |
+| `1. Round Robin (CPU preemptive)` | Demo preemption via IRQ0 + pengujian penjadwalan Round Robin. |
+| `2. Mutex & Semaphore` | Uji race condition, mutex, dan counting semaphore. |
+| `3. Deadlock` | Skenario dua resource, deteksi *wait-for graph*, lalu pemulihan. |
+| `4. Memori` | Uji `kmalloc`/`kfree`, OOM, dan *coalescing*. |
+| `5. VFS` | Uji siklus berkas RAMDisk dan tampilkan daftar berkas. |
+| `6. Security (izin)` | Uji proteksi mode dan ubah izin Kas secara interaktif. |
+| `7. Daftar thread` | Snapshot thread dari tabel TCB asli (ID, nama, status). |
+| `0. Kembali` | Kembali ke menu utama (mode User). |
 
 ---
 
-## 4. Cara Kompilasi & Menjalankan di QEMU
+## 4. Penyimpanan Permanen (Disk ATA)
 
-Pastikan toolchain `gcc` (i386/multilib), `nasm`, `ld`, `objcopy`, dan `qemu-system-i386` sudah terpasang di lingkungan MSYS2 / Linux Anda:
+Selain RAMDisk VFS, WOWIT OS memiliki driver ATA PIO 28-bit (`drivers/ata.c`)
+untuk menyimpan buku kas ke `disk.img` 1 MB.
+
+* **Layout:** sektor 0 berisi header (`WOWITKAS`, versi, jumlah transaksi, ukuran
+  payload, checksum); sektor 1–2 berisi payload `kas_store_t`.
+* **Validasi:** magic, versi, ukuran, dan checksum diperiksa saat memuat. Disk
+  kosong/belum diformat akan ditulis header valid secara otomatis.
+* **Fallback:** bila disk ATA tidak terpasang, sistem menampilkan peringatan dan
+  menyimpan sementara ke RAMDisk (`kas.dat`). Data hilang saat reboot.
+* **Timeout:** seluruh operasi PIO memakai batas tunggu agar tidak menggantung
+  bila perangkat tidak merespons.
+
+---
+
+## 5. Cara Kompilasi & Menjalankan di QEMU
+
+Pastikan toolchain `gcc` (i386/multilib), `nasm`, `ld`, `objcopy`, `dd`, dan
+`qemu-system-i386` tersedia (MSYS2/Linux).
 
 ```bash
-# Membersihkan artefak build sebelumnya, mengompilasi ulang seluruh modul, dan menjalankan QEMU
-make clean && make run
+# Build kernel
+make clean && make
+
+# Buat disk ATA 1 MB baru (menghapus data kas lama)
+make disk
+
+# Jalankan dengan disk ATA terpasang
+make run
 ```
+
+`make run` otomatis membuat `disk.img` bila belum ada dan menjalankan QEMU dengan
+`-drive file=disk.img,format=raw,if=ide`. Untuk menguji peringatan disk hilang,
+jalankan kernel tanpa opsi `-drive`.
 
 ---
 
-## 5. Dokumentasi Penggunaan Generative AI
+## 6. Dokumentasi Penggunaan Generative AI
 
 Dalam proses pengembangan WOWIT OS, perangkat **Generative AI (Google Gemini & OpenCode)** dimanfaatkan sebagai asisten pengembangan dengan batasan dan tanggung jawab berikut:
-1. **Perancangan Arsitektur & Modularisasi:** Membantu menyusun pemisahan struktur direktori subsistem kernel, perancangan antarmuka pemisahan User/Kernel Mode, serta desain tata letak widget monitor berbasis VGA Text Mode.
+1. **Perancangan Arsitektur & Modularisasi:** Membantu menyusun pemisahan struktur direktori subsistem kernel, perancangan antarmuka pemisahan User/Kernel Mode, serta desain tata letak menu dan tabel VGA Text Mode.
 2. **Debugging Bare-Metal x86:** Membantu menganalisis konvensi pemanggilan fungsi Assembly-C, remapping PIC 8259 agar interupsi timer (IRQ0) tidak berbenturan dengan *polling* PS/2 keyboard/mouse, serta pencegahan *race condition* pada primitif sinkronisasi.
 3. **Validasi & Pengujian Manual:** Seluruh kode yang dihasilkan telah diaudit, dikompilasi ulang tanpa *warning*, dan diuji fungsionalitasnya secara langsung oleh tim pengembang melalui emulator QEMU.
