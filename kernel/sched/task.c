@@ -390,31 +390,62 @@ static const char *state_label(task_state_t st) {
     }
 }
 
+static const char *state_short(task_state_t st) {
+    switch (st) {
+        case TASK_NEW:        return "NEW";
+        case TASK_READY:      return "READY";
+        case TASK_RUNNING:    return "RUNNING";
+        case TASK_WAITING:    return "WAITING";
+        case TASK_TERMINATED: return "TERM";
+        default:              return "?";
+    }
+}
+
+static void print_pad(const char *text, int width) {
+    int len = 0;
+    while (text[len]) len++;
+    vga_puts(text);
+    for (int i = len; i < width; i++) vga_putc(' ');
+}
+
 void task_print_threads(void) {
-    vga_set_color(C_KERNEL);
-    vga_puts("ID   NAMA     STATUS\n");
+    int total = task_total();
+
+    vga_set_color(C_TITLE);
+    vga_puts("\n=== SNAPSHOT THREAD DARI TCB ASLI ===\n");
+    vga_puts("\xC9\xCD\xCD\xCD\xCD\xCD\xCD\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCB\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xBB\n");
+    vga_puts("\xBA ID   \xBA NAMA             \xBA STATUS    \xBA\n");
+    vga_puts("\xCC\xCD\xCD\xCD\xCD\xCD\xCD\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCE\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xB9\n");
     vga_set_color(C_NORMAL);
 
-    if (reg_count == 0) {
-        vga_puts("(Belum ada thread yang dijalankan)\n");
-        return;
+    for (int i = 0; i < total; i++) {
+        tcb_t *t = task_get(i);
+        if (!t) continue;
+
+        vga_puts("\xBA ");
+        vga_put_int(t->id);
+        if (t->id < 10) vga_puts("   ");
+        else if (t->id < 100) vga_puts("  ");
+        else vga_puts(" ");
+        vga_puts(" \xBA ");
+        print_pad(t->name[0] ? t->name : "(tanpa nama)", 16);
+        vga_puts(" \xBA ");
+        print_pad(state_short(t->state), 10);
+        vga_puts(" \xBA\n");
     }
 
-    for (int i = 0; i < reg_count; i++) {
-        const char *status = reg_list[i].status;
-        tcb_t *t = task_get(reg_list[i].tcb_id);
-        if (t) status = state_label(t->state);
-
-        vga_puts("T");
-        vga_put_int(reg_list[i].t_num);
-        vga_puts("   ");
-        vga_puts(reg_list[i].name);
-        int n_len = 0;
-        while (reg_list[i].name[n_len]) n_len++;
-        for (int p = n_len; p < 9; p++) vga_puts(" ");
-        vga_puts(status);
-        vga_puts("\n");
-    }
+    vga_set_color(C_TITLE);
+    vga_puts("\xC8\xCD\xCD\xCD\xCD\xCD\xCD\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCA\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xBC\n");
+    vga_set_color(C_NORMAL);
+    vga_puts("Total thread di TCB: ");
+    vga_put_int(total);
+    vga_putc('\n');
 }
 
 /* =========================================================================
@@ -523,7 +554,7 @@ static void laporan_data_task(void) {
         lap_saldo = s;
     }
 
-    /* Beri kesempatan Monitor mengambil mutex, lalu blokir nyata. */
+    /* Beri kesempatan Pengawas mengambil mutex, lalu blokir nyata. */
     task_yield();
     lap_print_state(id, "menunggu mutex laporan");
     mutex_lock(&lap_mutex);
@@ -534,14 +565,14 @@ static void laporan_data_task(void) {
     task_exit();
 }
 
-static void laporan_monitor_task(void) {
+static void laporan_pengawas_task(void) {
     int id = task_current_id();
 
-    lap_print_state(id, "mulai monitor");
+    lap_print_state(id, "mulai pengawas");
     mutex_lock(&lap_mutex);
     lap_print_state(id, "memegang mutex (cek 1 & 2)");
     vga_set_color(C_NORMAL);
-    vga_puts("[Monitor] transaksi ");
+    vga_puts("[Pengawas] transaksi ");
     vga_put_int(lap_count);
     vga_puts(" | saldo Rp");
     vga_put_int(lap_saldo);
@@ -566,13 +597,13 @@ void task_run_laporan(void) {
     vga_set_color(C_NORMAL);
 
     t_data = task_create_pending("Data", laporan_data_task);
-    t_mon  = task_create_pending("Monitor", laporan_monitor_task);
+    t_mon  = task_create_pending("Pengawas", laporan_pengawas_task);
     if (t_data < 0 || t_mon < 0) {
         task_reset();
         return;
     }
     reg_add("Data", t_data);
-    reg_add("Monitor", t_mon);
+    reg_add("Pengawas", t_mon);
 
     lap_print_state(t_data, "NEW");
     lap_print_state(t_mon, "NEW");
@@ -587,7 +618,7 @@ void task_run_laporan(void) {
     vga_puts(" -> READY\n");
     vga_puts("[T");
     vga_put_int(t_mon);
-    vga_puts(" Monitor] ");
+    vga_puts(" Pengawas] ");
     vga_puts(m ? state_label(m->state) : "?");
     vga_puts(" -> READY\n");
 

@@ -7,7 +7,6 @@
 #include "task.h"
 #include "thread.h"
 #include "rr.h"
-#include "monitor.h"
 #include "memory.h"
 #include "timer.h"
 #include "keyboard.h"
@@ -35,7 +34,6 @@ void kernel_main(void) {
     logbook_init();
     finance_init();
     rr_init();
-    monitor_init();
 
     cli_init();
 

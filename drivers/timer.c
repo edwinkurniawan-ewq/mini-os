@@ -25,7 +25,7 @@
 static volatile uint32_t tick_count = 0;
 static uint32_t slice_ticks = 0;   /* tick berjalan pada quantum RR aktif */
 
-/* Polling PIT tetap ada untuk menjaga tampilan monitor saat menunggu input. */
+/* Polling PIT tetap ada agar penghitung tick hidup saat menunggu input. */
 static uint16_t last_pit_count = (uint16_t)PIT_DIVISOR;
 static uint32_t pit_accum = 0;
 
@@ -91,7 +91,7 @@ static void advance_tick(int do_schedule) {
 
     current = task_get(task_current_id());
     if (current && current->state == TASK_RUNNING) {
-        current->cpu_ticks++;  /* waktu berjalan thread, dipakai monitor */
+        current->cpu_ticks++;  /* waktu berjalan thread, dipakai statistik TCB */
     }
 
     if (do_schedule) {
@@ -122,7 +122,7 @@ static uint16_t pit_read_count(void) {
 /*
  * Polling non-blocking: hitung berapa periode PIT sudah berlalu sejak
  * pemanggilan terakhir, lalu majukan tick tanpa context switch.
- * Dipanggil dari loop keyboard_getchar() sehingga waktu monitor tetap hidup.
+ * Dipanggil dari loop keyboard_getchar() sehingga waktu tetap hidup.
  */
 void timer_poll_ticks(void) {
     uint16_t now = pit_read_count();
