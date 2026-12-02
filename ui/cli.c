@@ -104,9 +104,9 @@ static void read_line(char *buf, int maxlen) {
 /* ---- menu --------------------------------------------------------------- */
 
 static void print_menu_user(void) {
-    vga_set_color(0x09);
+    vga_set_color(C_USER);
     vga_puts("=== MENU UTAMA USER (wowit-os>) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("  info   - identitas & spesifikasi dasar WOWIT OS\n");
     vga_puts("  kas    - Catatan Keuangan Pribadi WOWIT Kas (CRUD)\n");
     vga_puts("  help   - tampilkan  perintah ini\n");
@@ -114,13 +114,13 @@ static void print_menu_user(void) {
 }
 
 static void print_menu_kernel(void) {
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("=== MENU UTAMA KERNEL (wowit-kernel#) ===\n");
 
     /* ---- perintah User Mode juga bisa langsung dipakai di sini ---- */
-    vga_set_color(0x0B);
+    vga_set_color(C_USER);
     vga_puts("=== PERINTAH USER MODE ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("  info   - identitas & spesifikasi dasar WOWIT OS\n");
     vga_puts("  kas    - Catatan Keuangan Pribadi WOWIT Kas (CRUD)\n");
     vga_puts("  help   - tampilkan daftar perintah mode ini\n");
@@ -128,9 +128,9 @@ static void print_menu_kernel(void) {
     vga_puts("  logout - kembali ke User Mode (wowit-os>)\n");
 
     /* ---- perintah khusus kernel ---- */
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("=== PERINTAH KERNEL MODE ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("  help         - daftar perintah kernel ini\n");
     vga_puts("  thread       - uji siklus thread (CPMK 2)\n");
     vga_puts("  deadlock     - konflik buku kas vs kas.dat + deteksi & resource ordering\n");
@@ -171,10 +171,10 @@ static void system_reboot(void) {
 }
 
 static void system_halt(void) {
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("\n=== SHUTDOWN WOWIT OS ===\n");
     vga_puts("Sistem dihentikan (halt). Aman untuk mematikan mesin.\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     __asm__ volatile ("cli");
     for (;;) {
         __asm__ volatile ("hlt");
@@ -182,20 +182,20 @@ static void system_halt(void) {
 }
 
 static void do_info(void) {
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("\n=== INFORMASI WOWIT OS ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts(" Nama Sistem  : WOWIT OS v1.0 (Bare-Metal x86 32-bit)\n");
     vga_puts(" Prompt       : wowit-os> (USER) / wowit-kernel# (KERNEL)\n");
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts(" Mode Saat Ini: ");
     if (protect_get_mode() == MODE_KERNEL) {
         vga_puts("KERNEL (#)\n");
     } else {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("USER (:)\n");
     }
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts(" Arsitektur   : x86 32-bit, VGA teks 80x25, PIT 100 Hz\n");
     vga_puts(" Timer        : ");
     vga_put_int((int)timer_get_ticks());
@@ -219,9 +219,9 @@ static void do_info(void) {
 
 static void logout_to_user(void) {
     protect_set_mode(MODE_USER);
-    vga_set_color(0x09);
+    vga_set_color(C_USER);
     vga_puts("[MODE] KERNEL -> USER. Kembali ke wowit-os>\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 /* ---- akses kernel tersembunyi ------------------------------------------- */
@@ -232,11 +232,11 @@ static void try_kernel_access(void) {
     for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         int len = 0;
 
-        vga_set_color(0x0E);
+        vga_set_color(C_TITLE);
         vga_puts("Password Kernel (percobaan ");
         vga_put_int(attempt);
         vga_puts("/3): ");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
 
         for (;;) {
             char c = keyboard_getchar();
@@ -260,14 +260,14 @@ static void try_kernel_access(void) {
 
         if (streq(password, KERNEL_PASS)) {
             protect_set_mode(MODE_KERNEL);
-            vga_set_color(0x0A);
+            vga_set_color(C_OK);
             vga_puts("[AUTH] Password benar. Akses KERNEL diberikan.\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
             print_menu_kernel();
             return;
         }
 
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Password salah. ");
         if (attempt < MAX_ATTEMPTS) {
             vga_puts("Sisa percobaan: ");
@@ -276,12 +276,12 @@ static void try_kernel_access(void) {
         } else {
             vga_puts("Batas 3 percobaan terlampaui. Akses diblokir.\n");
         }
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("[BLOKIR] Kembali ke User Mode (wowit-os>).\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 /* ---- perintah kernel ---------------------------------------------------- */
@@ -312,9 +312,9 @@ static void handle_izin_command(const char *args) {
     }
 
     if (enable == -1 || !protect_set_perm_by_name(fitur, enable)) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Format salah. Contoh: izin hapus off / izin tambah on\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     protect_print_perms();
 }
@@ -402,19 +402,19 @@ static void handle_quantum(const char *args) {
     }
 
     if (!scan_uint(&args, &next) || !rr_set_quantum(next)) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Quantum harus bilangan 1-1000 tick.\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
-    vga_set_color(0x0A);
+    vga_set_color(C_OK);
     vga_puts("[OK] Quantum diubah: ");
     vga_put_int((int)old);
     vga_puts(" -> ");
     vga_put_int((int)next);
     vga_puts(" tick\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     note_quantum(next);
 }
 
@@ -425,11 +425,11 @@ static void handle_test_rr(const char *args) {
     while (*args == ' ') args++;
     count = rr_parse_tasks(args, tasks, RR_SIM_MAX_TASKS);
     if (count == 0) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Format tidak dikenal. Contoh:\n");
         vga_puts("    test-rr AB | test-rr ABCD | test-rr A:150 B:80\n");
         vga_puts("    test-rr AB 120 | test-rr 4 12\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
@@ -446,19 +446,19 @@ static void handle_cat(const char *args) {
     int n;
 
     if (!copy_token(&args, name, (int)sizeof(name))) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Format: cat <nama_file>\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
     n = vfs_read(name, buf, (int)sizeof(buf) - 1);
     if (n < 0) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Berkas tidak ditemukan: ");
         vga_puts(name);
         vga_puts("\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
@@ -473,9 +473,9 @@ static void handle_touch(const char *args) {
     int len;
 
     if (!copy_token(&args, name, (int)sizeof(name))) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Format: touch <nama_file> [isi]\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
@@ -483,55 +483,55 @@ static void handle_touch(const char *args) {
     len = str_len(content);
 
     if (vfs_write(name, content, (size_t)len) != 0) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Gagal menulis berkas: ");
         vga_puts(name);
         vga_puts("\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
-    vga_set_color(0x0A);
+    vga_set_color(C_OK);
     vga_puts("[OK] ");
     vga_puts(name);
     vga_puts (" (");
     vga_put_int(len);
     vga_puts(" B)\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 static void handle_rm(const char *args) {
     char name[VFS_MAX_FILENAME];
 
     if (!copy_token(&args, name, (int)sizeof(name))) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Format: rm <nama_file>\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
     if (vfs_delete(name) != 0) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("[!] Berkas tidak ditemukan: ");
         vga_puts(name);
         vga_puts("\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         return;
     }
 
-    vga_set_color(0x0A);
+    vga_set_color(C_OK);
     vga_puts("[OK] dihapus: ");
     vga_puts(name);
     vga_puts("\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 static void unknown_command(const char *cmd) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("Perintah tidak dikenal: ");
     vga_puts(cmd);
     vga_puts("\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("Ketik 'help' untuk daftar perintah.\n");
 }
 
@@ -623,7 +623,7 @@ static void run_command(const char *cmd) {
 /* ---- entry point CLI ---------------------------------------------------- */
 
 void cli_init(void) {
-    vga_set_color(0x09);
+    vga_set_color(C_USER);
     vga_clear();
 
     vga_puts("       /\\         ============================================================\n");
@@ -635,7 +635,7 @@ void cli_init(void) {
     vga_puts("                  ============================================================\n");
     vga_puts("                     Sistem Operasi - Informatika ITK\n\n");
 
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("-------------------------------------------------------------------\n");
     vga_puts(" TIM ANGGOTA KELOMPOK:\n");
     vga_puts("  1. Edwin Kurniawan Eka Julianda (11251082)\n");
@@ -652,13 +652,13 @@ void cli_run(void) {
 
     for (;;) {
         if (protect_get_mode() == MODE_KERNEL) {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
             vga_puts("wowit-kernel# ");
         } else {
-            vga_set_color(0x0B);
+            vga_set_color(C_USER);
             vga_puts("wowit-os> ");
         }
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
 
         read_line(buf, CMD_MAX);
         run_command(buf);

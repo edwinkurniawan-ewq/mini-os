@@ -227,7 +227,7 @@ static void print_wait_task(int id) {
 }
 
 void sync_print_deadlock(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("[DEADLOCK] Siklus wait-for graph:\n");
     for (int i = 0; i < deadlock_len; i++) {
         tcb_t *t = task_get(deadlock_chain[i]);
@@ -245,7 +245,7 @@ void sync_print_deadlock(void) {
         print_wait_task(deadlock_chain[(i + 1) % deadlock_len]);
         vga_putc('\n');
     }
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 void sync_init(void) {

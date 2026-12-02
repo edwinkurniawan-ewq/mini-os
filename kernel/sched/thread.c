@@ -37,9 +37,9 @@ static void demo_print_state(int id, const char *note) {
     vga_puts("] ");
     vga_puts(t && t->name[0] ? t->name : "?");
     vga_puts(" -> ");
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts(t ? demo_state_name(t->state) : "?");
-    vga_set_color(0x09);
+    vga_set_color(C_USER);
     if (note) {
         vga_puts (" (");
         vga_puts (note);
@@ -78,7 +78,7 @@ static void demo_worker_b(void) {
 }
 
 void run_thread_demo(void) {
-    vga_set_color(0x09);
+    vga_set_color(C_USER);
     vga_puts("\n--- DEMO PENGELOLAAN THREAD (TCB + SCHEDULER NYATA) ---\n\n");
 
     mutex_init(&demo_mutex);
@@ -89,7 +89,7 @@ void run_thread_demo(void) {
     int a = task_create_pending("Task-1", demo_worker_a);
     int b = task_create_pending("Task-2", demo_worker_b);
     if (a < 0 || b < 0) {
-        vga_puts("[!] TCB penuh, demo dibatalkan\n");
+        vga_warn("TCB penuh, demo dibatalkan.");
         task_reset();
         return;
     }
@@ -114,9 +114,9 @@ void run_thread_demo(void) {
     vga_putc('\n');
 
     if (demo_a_done && demo_b_done) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("[LULUS] kedua thread berjalan melalui scheduler\n");
-        vga_set_color(0x09);
+        vga_set_color(C_USER);
     }
     task_reset();
 }

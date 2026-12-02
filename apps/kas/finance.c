@@ -384,9 +384,9 @@ static void backup_cek_saldo(void) {
     print_int(saldo_ram);
     vga_puts(" | saldo kas.dat=");
     print_int(saldo_file);
-    vga_set_color(saldo_ram == saldo_file ? 0x0A : 0x0E);
+    vga_set_color(saldo_ram == saldo_file ? C_OK : C_TITLE);
     vga_puts(saldo_ram == saldo_file ? " -> COCOK\n" : " -> BEDA\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 void finance_deadlock_prepare(void) {
@@ -492,57 +492,74 @@ static int hitung_aktif_unlocked(void) {
     return c;
 }
 
+static void print_int_width(int num, int width) {
+    int len = 0;
+    int tmp = num;
+
+    if (tmp == 0) len = 1;
+    if (tmp < 0) { len++; tmp = -tmp; }
+    while (tmp > 0) { len++; tmp /= 10; }
+
+    print_int(num);
+    for (int i = len; i < width; i++) vga_putc(' ');
+}
+
 static void print_tabel_transaksi(void) {
-    vga_set_color(0x0C);
-    vga_puts("ID   TIPE   NOMINAL   KETERANGAN\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_TITLE);
+    vga_puts("\xC9\xCD\xCD\xCD\xCD\xCD\xCD\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBB\n");
+    vga_puts("\xBA ID   \xBA TIPE    \xBA NOMINAL     \xBA KETERANGAN              \xBA\n");
+    vga_puts("\xCC\xCD\xCD\xCD\xCD\xCD\xCD\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xB9\n");
+    vga_set_color(C_NORMAL);
 
     int total_aktif = 0;
     int total_saldo = 0;
 
     for (int i = 0; i < jumlah_data; i++) {
-        if (buku_kas[i].aktif) {
-            total_aktif++;
-            if (buku_kas[i].tipe == '+') total_saldo += buku_kas[i].nominal;
-            else total_saldo -= buku_kas[i].nominal;
+        if (!buku_kas[i].aktif) continue;
 
-            print_int(buku_kas[i].id);
-            vga_puts(buku_kas[i].id < 10 ? "    " : "   ");
+        total_aktif++;
+        if (buku_kas[i].tipe == '+') total_saldo += buku_kas[i].nominal;
+        else total_saldo -= buku_kas[i].nominal;
 
-            if (buku_kas[i].tipe == '+') {
-                vga_puts("(+)    ");
-            } else {
-                vga_puts("(-)    ");
-            }
+        vga_puts("\xBA ");
+        print_int_width(buku_kas[i].id, 4);
+        vga_puts(" \xBA ");
+        vga_puts(buku_kas[i].tipe == '+' ? "(+)    " : "(-)    ");
+        vga_puts("\xBA ");
+        print_int_width(buku_kas[i].nominal, 11);
+        vga_puts(" \xBA ");
 
-            print_int(buku_kas[i].nominal);
-            int d_len = 0;
-            int tmp = buku_kas[i].nominal;
-            if (tmp == 0) d_len = 1;
-            while (tmp > 0) { d_len++; tmp /= 10; }
-            for (int p = d_len; p < 10; p++) vga_puts(" ");
-
-            vga_puts(buku_kas[i].ket);
-            vga_puts("\n");
-        }
+        int klen = f_strlen(buku_kas[i].ket);
+        if (klen > 23) klen = 23;
+        for (int k = 0; k < klen; k++) vga_putc(buku_kas[i].ket[k]);
+        for (int k = klen; k < 23; k++) vga_putc(' ');
+        vga_puts(" \xBA\n");
     }
 
-    vga_set_color(0x0C);
+    vga_set_color(C_TITLE);
+    vga_puts("\xC8\xCD\xCD\xCD\xCD\xCD\xCD\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
+             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBC\n");
     vga_puts("Total: ");
     print_int(total_aktif);
     vga_puts(" transaksi | Saldo: Rp");
     print_int(total_saldo);
     vga_puts("\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 /* ---- Application Menu Actions ------------------------------------------ */
 
 static void do_lihat_locked(void) {
     if (!protect_check_perm(PERM_LIHAT)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin lihat transaksi dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin lihat transaksi dimatikan oleh Kernel.");
         return;
     }
 
@@ -557,16 +574,12 @@ static void do_lihat_locked(void) {
 
 static void do_tambah_locked(void) {
     if (!protect_check_perm(PERM_TAMBAH)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin tambah transaksi dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin tambah transaksi dimatikan oleh Kernel.");
         return;
     }
 
     if (jumlah_data >= MAX_TRANSAKSI) {
-        vga_set_color(0x0C);
-        vga_puts("\n[!] Buku kas penuh (Maksimal 20 transaksi).\n\n");
-        vga_set_color(0x0F);
+        vga_warn("Buku kas penuh (maksimal 20 transaksi).");
         return;
     }
 
@@ -589,20 +602,19 @@ static void do_tambah_locked(void) {
         vga_puts("Nominal (Rp) : ");
         readline(in_nom, sizeof(in_nom));
         if (in_nom[0] == '\0') {
-            vga_set_color(0x0E);
+            vga_set_color(C_TITLE);
             vga_puts("[i] Dibatalkan: nominal kosong. Tidak ada transaksi yang dicatat.\n\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
             return;
         }
         detected_tipe = '+';
         nominal = parse_nominal_smart(in_nom, &detected_tipe);
         if (nominal > 0) break;
 
-        vga_set_color(0x0C);
-        vga_puts("[!] Nominal tidak valid. Yang terbaca: \"");
+        vga_warn("Nominal tidak valid.");
+        vga_puts("       Yang terbaca: \"");
         vga_puts(in_nom);
-        vga_puts("\"\n    Ketik angka saja, contoh 50000 (Enter kosong = batal).\n");
-        vga_set_color(0x0F);
+        vga_puts("\"\n       Ketik angka saja, contoh 50000 (Enter kosong = batal).\n");
     }
 
     /* 3. Input Jenis (Jika belum terdeteksi dari tanda +/-) */
@@ -631,27 +643,24 @@ static void do_tambah_locked(void) {
     logbook_add("TAMBAH", buku_kas[idx].id, tipe, in_ket);
 
     if (save_res == 0) {
-        vga_set_color(0x0A);
-        vga_puts("[OK] Transaksi ID #");
+        vga_ok("Transaksi berhasil dicatat & disimpan ke RAMDisk.");
+        vga_puts("       ID #");
         print_int(buku_kas[idx].id);
         vga_puts(" (");
         vga_puts(tipe == '+' ? "Pemasukan Rp" : "Pengeluaran Rp");
         print_int(nominal);
-        vga_puts(") berhasil dicatat & disimpan ke RAMDisk.\n\n");
+        vga_puts(")\n\n");
     } else {
-        vga_set_color(0x0C);
-        vga_puts("[!] Transaksi ID #");
+        vga_warn("Transaksi tercatat di memori, tetapi gagal disimpan ke RAMDisk.");
+        vga_puts("       ID #");
         print_int(buku_kas[idx].id);
-        vga_puts(" tercatat di memori, tetapi GAGAL disimpan ke RAMDisk.\n\n");
+        vga_puts("\n\n");
     }
-    vga_set_color(0x0F);
 }
 
 static void do_ubah_locked(void) {
     if (!protect_check_perm(PERM_UBAH)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin ubah nominal dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin ubah nominal dimatikan oleh Kernel.");
         return;
     }
 
@@ -679,9 +688,7 @@ static void do_ubah_locked(void) {
     }
 
     if (found_idx == -1) {
-        vga_set_color(0x0C);
-        vga_puts("[!] ID transaksi tidak ditemukan!\n\n");
-        vga_set_color(0x0F);
+        vga_warn("ID transaksi tidak ditemukan.");
         return;
     }
 
@@ -690,9 +697,7 @@ static void do_ubah_locked(void) {
     char t = buku_kas[found_idx].tipe;
     int nominal_baru = parse_nominal_smart(in_nom, &t);
     if (nominal_baru <= 0) {
-        vga_set_color(0x0C);
-        vga_puts("[!] Nominal baru tidak valid!\n\n");
-        vga_set_color(0x0F);
+        vga_warn("Nominal baru tidak valid.");
         return;
     }
 
@@ -700,20 +705,17 @@ static void do_ubah_locked(void) {
     finance_save_to_ramdisk_unlocked();
     logbook_add("UBAH", target_id, buku_kas[found_idx].tipe, "Nominal diubah");
 
-    vga_set_color(0x0A);
-    vga_puts("[OK] Transaksi ID #");
+    vga_ok("Transaksi berhasil diubah & disimpan ke RAMDisk.");
+    vga_puts("       ID #");
     print_int(target_id);
-    vga_puts(" berhasil diubah menjadi Rp");
+    vga_puts(" menjadi Rp");
     print_int(nominal_baru);
-    vga_puts(" & disimpan ke RAMDisk.\n\n");
-    vga_set_color(0x0F);
+    vga_puts("\n\n");
 }
 
 static void do_hapus_locked(void) {
     if (!protect_check_perm(PERM_HAPUS)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin hapus dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin hapus dimatikan oleh Kernel.");
         return;
     }
 
@@ -739,9 +741,7 @@ static void do_hapus_locked(void) {
     }
 
     if (found_idx == -1) {
-        vga_set_color(0x0C);
-        vga_puts("[!] ID tidak ditemukan!\n\n");
-        vga_set_color(0x0F);
+        vga_warn("ID tidak ditemukan.");
         return;
     }
 
@@ -749,42 +749,35 @@ static void do_hapus_locked(void) {
     finance_save_to_ramdisk_unlocked();
     logbook_add("HAPUS", target_id, buku_kas[found_idx].tipe, "Transaksi dihapus");
 
-    vga_set_color(0x0A);
-    vga_puts("[OK] Transaksi ID #");
+    vga_ok("Transaksi berhasil dihapus dari sistem & RAMDisk.");
+    vga_puts("       ID #");
     print_int(target_id);
-    vga_puts(" berhasil dihapus dari sistem & RAMDisk.\n\n");
-    vga_set_color(0x0F);
+    vga_puts("\n\n");
 }
 
 static void do_simpan_locked(void) {
     if (!protect_check_perm(PERM_SIMPAN)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin simpan data dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin simpan data dimatikan oleh Kernel.");
         return;
     }
 
     int res = finance_save_to_ramdisk_unlocked();
     if (res == 0) {
         logbook_add("SIMPAN", -1, ' ', "Data disimpan ke RAMDisk");
-        vga_set_color(0x0A);
-        vga_puts("\n[OK] Data transaksi (");
+        vga_ok("Data transaksi berhasil disimpan ke RAMDisk (kas.dat).");
+        vga_puts("       Jumlah item aktif: ");
         print_int(hitung_aktif_unlocked());
-        vga_puts(" item aktif) berhasil disimpan ke RAMDisk (kas.dat).\n\n");
+        vga_puts("\n\n");
     } else {
-        vga_set_color(0x0C);
-        vga_puts("\n[!] Gagal menyimpan data ke RAMDisk.\n\n");
+        vga_warn("Gagal menyimpan data ke RAMDisk.");
     }
-    vga_set_color(0x0F);
 }
 
 /* ---- Ekspor laporan ke RAMDisk VFS ------------------------------------- */
 
 static void do_ekspor_locked(void) {
     if (!protect_check_perm(PERM_SIMPAN)) {
-        vga_set_color(0x0C);
-        vga_puts("\n[AKSES DITOLAK] Izin simpan laporan dinonaktifkan oleh Kernel!\n\n");
-        vga_set_color(0x0F);
+        vga_err("AKSES DITOLAK: izin simpan laporan dimatikan oleh Kernel.");
         return;
     }
 
@@ -836,15 +829,13 @@ static void do_ekspor_locked(void) {
 
     int res = vfs_write("laporan_kas.txt", laporan, (size_t)f_strlen(laporan));
     if (res == 0) {
-        vga_set_color(0x0A);
-        vga_puts("\n[OK] Laporan diekspor ke VFS: laporan_kas.txt (");
+        vga_ok("Laporan diekspor ke VFS: laporan_kas.txt.");
+        vga_puts("       Ukuran: ");
         print_int(f_strlen(laporan));
-        vga_puts(" byte). Buka Kernel Mode lalu 'cat laporan_kas.txt'.\n\n");
+        vga_puts(" byte. Buka Kernel Mode lalu 'cat laporan_kas.txt'.\n\n");
     } else {
-        vga_set_color(0x0C);
-        vga_puts("\n[!] Gagal menulis laporan_kas.txt ke RAMDisk.\n\n");
+        vga_warn("Gagal menulis laporan_kas.txt ke RAMDisk.");
     }
-    vga_set_color(0x0F);
 }
 
 /* Setiap aksi kas mengunci kas_mutex dari awal sampai selesai. Helper
@@ -902,13 +893,13 @@ void finance_run(void) {
 
     for (;;) {
         if (protect_get_mode() == MODE_KERNEL) {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
             vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode KERNEL) ===\n\n");
         } else {
-            vga_set_color(0x09); /* Biru terang untuk mode USER */
+            vga_set_color(C_USER); /* Biru terang untuk mode USER */
             vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode USER) ===\n\n");
         }
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
 
         vga_puts(" 1. Lihat daftar transaksi\n");
         vga_puts(" 2. Tambah transaksi\n");
@@ -919,19 +910,19 @@ void finance_run(void) {
         vga_puts(" 0. Keluar\n");
 
         if (protect_get_mode() == MODE_KERNEL) {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
         } else {
-            vga_set_color(0x09); /* Biru terang untuk prompt Pilih> di mode USER */
+            vga_set_color(C_USER); /* Biru terang untuk prompt Pilih> di mode USER */
         }
         vga_puts("Pilih> ");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
 
         readline(choice_buf, sizeof(choice_buf));
 
         if (choice_buf[0] == '0' || choice_buf[0] == 'k' || choice_buf[0] == 'q') {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
             vga_puts("Keluar dari WOWIT Kas.\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
             logbook_add("KELUAR", -1, ' ', "Catatan keuangan pribadi ditutup");
             task_register_logger_stop(logger_id);
             logbook_set_logger_active(0);
@@ -952,9 +943,9 @@ void finance_run(void) {
             /* Enter kosong: lanjutkan */
             continue;
         } else {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
             vga_puts("Pilihan tidak valid. Silakan pilih 0 - 6.\n\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
         }
     }
 }

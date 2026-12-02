@@ -108,9 +108,9 @@ int vfs_delete(const char *name) {
 }
 
 void vfs_list(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("BERKAS RAMDISK (VFS):\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     int ada = 0;
     for (int i = 0; i < VFS_MAX_FILES; i++) {
         if (ramdisk_files[i].used) {

@@ -102,26 +102,26 @@ int protect_set_perm_by_name(const char *name, int enable) {
 }
 
 void protect_print_perms(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("Izin mode USER:\n");
     vga_puts("  tambah    : "); vga_puts(permissions[PERM_TAMBAH] ? "ON\n" : "OFF\n");
     vga_puts("  transaksi : "); vga_puts(permissions[PERM_LIHAT] ? "ON\n" : "OFF\n");
     vga_puts("  ubah      : "); vga_puts(permissions[PERM_UBAH] ? "ON\n" : "OFF\n");
     vga_puts("  hapus     : "); vga_puts(permissions[PERM_HAPUS] ? "ON\n" : "OFF\n");
     vga_puts("  simpan    : "); vga_puts(permissions[PERM_SIMPAN] ? "ON\n" : "OFF\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }
 
 int protect_require(perm_type_t perm, const char *action) {
     if (protect_check_perm(perm)) return 1;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("[PROTECT] AKSES DITOLAK: ");
     vga_puts(action);
     vga_puts(" (izin ");
     vga_puts(perm_name(perm));
     vga_puts(" dimatikan)\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     return 0;
 }
 
@@ -144,11 +144,11 @@ void protect_exit_critical(void) {
 }
 
 void protect_print_audit(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("Audit penolakan akses: ");
     vga_put_int(audit_total);
     vga_puts(" kali\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     for (int i = 0; i < PROTECT_AUDIT_MAX; i++) {
         if (audit_log[i].denied == 0) continue;

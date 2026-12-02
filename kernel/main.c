@@ -15,7 +15,7 @@
 #include "idt.h"
 
 void kernel_main(void) {
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_clear();
 
     /* GDT -> IDT/PIC dipasang lebih dulu, tetapi interupsi baru dinyalakan

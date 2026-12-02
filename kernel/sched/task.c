@@ -103,9 +103,9 @@ void task_print_trace(void) {
     int start = sched_trace_pos <= TRACE_LEN ? 0 : sched_trace_pos % TRACE_LEN;
     irq_restore(flags);
 
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("Jejak context switch (T0=kernel, T1/T2=worker):\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     for (int i = 0; i < n; i++) {
         vga_puts("T");
         vga_put_int((int)sched_trace[(start + i) % TRACE_LEN]);
@@ -313,10 +313,10 @@ tcb_t *task_get(int id) {
 }
 
 void task_print_all(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("ID  NAME             STATE\n");
     vga_puts("--- ---------------- ----\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     for (int i = 0; i < task_count; i++) {
         tcb_t *t = &task_table[i];
         vga_put_int(t->id);
@@ -391,9 +391,9 @@ static const char *state_label(task_state_t st) {
 }
 
 void task_print_threads(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("ID   NAMA     STATUS\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     if (reg_count == 0) {
         vga_puts("(Belum ada thread yang dijalankan)\n");
@@ -443,9 +443,9 @@ static void preempt_worker_b(void) {
 }
 
 void task_preempt_demo(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI PREEMPTION TIMER IRQ0 (tanpa task_yield) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     preempt_count_a = 0;
     preempt_count_b = 0;
@@ -474,13 +474,13 @@ void task_preempt_demo(void) {
     tcb_t *tb = task_get(b);
     if (ta && tb && preempt_count_a > 0 && preempt_count_b > 0 &&
         ta->state == TASK_TERMINATED && tb->state == TASK_TERMINATED) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] IRQ0 memotong kedua thread bergantian (preemptive)\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] preemption tidak teramati\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     task_print_trace();
     vga_puts("  total context switch: ");
@@ -540,7 +540,7 @@ static void laporan_monitor_task(void) {
     lap_print_state(id, "mulai monitor");
     mutex_lock(&lap_mutex);
     lap_print_state(id, "memegang mutex (cek 1 & 2)");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("[Monitor] transaksi ");
     vga_put_int(lap_count);
     vga_puts(" | saldo Rp");
@@ -561,9 +561,9 @@ void task_run_laporan(void) {
     lap_saldo = 0;
     task_reset();
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("=== LAPORAN KAS (2 kernel thread nyata) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     t_data = task_create_pending("Data", laporan_data_task);
     t_mon  = task_create_pending("Monitor", laporan_monitor_task);

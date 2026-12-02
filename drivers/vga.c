@@ -9,7 +9,7 @@ static uint16_t history[MAX_HISTORY][VGA_W];
 static int row = 0;          // Baris aktif di dalam history (0 .. MAX_HISTORY-1)
 static int col = 0;          // Kolom aktif (0 .. 79)
 static int view_offset = 0;  // Baris teratas history yang sedang ditampilkan di layar
-static uint8_t color = 0x0F;
+static uint8_t color = C_NORMAL;
 static int monitor_active = 0; // 1 = widget monitor aktif, scroll dikunci
 static uint16_t widget_backup[VGA_WIDGET_ROWS][VGA_WIDGET_COLS];
 
@@ -19,6 +19,10 @@ static uint16_t vga_entry(char c, uint8_t col_attr) {
 
 static void update_cursor(void) {
     uint16_t pos;
+
+    /* Bentuk kursor: garis bawah tebal (start 0x0E, end 0x0F). */
+    outb(0x3D4, 0x0A); outb(0x3D5, 0x0E);
+    outb(0x3D4, 0x0B); outb(0x3D5, 0x0F);
 
     // Saat overlay aktif kursor disembunyikan ke luar layar
     if (monitor_active) {
@@ -66,7 +70,7 @@ static void vga_refresh(void) {
         int b_len = 0;
         while (badge[b_len]) b_len++;
         int start_col = VGA_W - b_len - 1;
-        uint8_t badge_color = 0x4F; /* Latar Merah, Teks Putih */
+        uint8_t badge_color = C_ERR; /* Latar Merah, Teks Putih */
         for (int i = 0; i < b_len; i++) {
             VGA[0 * VGA_W + (start_col + i)] = vga_entry(badge[i], badge_color);
         }
@@ -167,6 +171,114 @@ void vga_put_int(int value) {
 void vga_puts(const char *s) {
     for (; *s; s++) put_char(*s);
     update_cursor();
+}
+
+/* ---- Helper pesan & gambar ---------------------------------------------- */
+
+static void put_at_cell(int x, int y, unsigned char c, uint8_t attr) {
+    if (x < 0 || x >= VGA_W || y < 0 || y >= VGA_H) return;
+
+    int hist_row = view_offset + y;
+    if (hist_row < 0 || hist_row >= MAX_HISTORY) return;
+
+    uint16_t entry = vga_entry((char)c, attr);
+    history[hist_row][x] = entry;
+    if (!monitor_active) {
+        VGA[y * VGA_W + x] = entry;
+    }
+}
+
+void vga_puts_at(int x, int y, const char *text, uint8_t attr) {
+    if (!text) return;
+
+    while (*text) {
+        unsigned char c = (unsigned char)*text++;
+        if (c == '\n') {
+            y++;
+            x = 0;
+            continue;
+        }
+        put_at_cell(x, y, c, attr);
+        x++;
+    }
+    update_cursor();
+}
+
+void vga_hline(int x, int y, int w) {
+    for (int i = 0; i < w; i++) {
+        put_at_cell(x + i, y, 0xCD, color); /* karakter CP437 '=' ganda */
+    }
+    update_cursor();
+}
+
+void vga_box(int x, int y, int w, int h, const char *judul) {
+    if (w < 4 || h < 3) return;
+
+    uint8_t border = color;
+
+    /* Sudut dan sisi atas. */
+    put_at_cell(x, y, 0xC9, border);                 /* ╔ */
+    for (int i = 1; i < w - 1; i++) {
+        put_at_cell(x + i, y, 0xCD, border);         /* ═ */
+    }
+    put_at_cell(x + w - 1, y, 0xBB, border);         /* ╗ */
+
+    /* Sisi kiri/kanan + isi kosong. */
+    for (int r = 1; r < h - 1; r++) {
+        put_at_cell(x, y + r, 0xBA, border);         /* ║ */
+        for (int c = 1; c < w - 1; c++) {
+            put_at_cell(x + c, y + r, ' ', C_NORMAL);
+        }
+        put_at_cell(x + w - 1, y + r, 0xBA, border); /* ║ */
+    }
+
+    /* Sudut dan sisi bawah. */
+    put_at_cell(x, y + h - 1, 0xC8, border);         /* ╚ */
+    for (int i = 1; i < w - 1; i++) {
+        put_at_cell(x + i, y + h - 1, 0xCD, border);
+    }
+    put_at_cell(x + w - 1, y + h - 1, 0xBC, border); /* ╝ */
+
+    /* Judul di tengah garis atas. */
+    if (judul && judul[0]) {
+        int len = 0;
+        while (judul[len] && x + 2 + len < x + w - 1) len++;
+
+        int start = x + (w - len) / 2;
+        if (start < x + 1) start = x + 1;
+
+        put_at_cell(start - 1, y, ' ', border);
+        for (int i = 0; i < len; i++) {
+            put_at_cell(start + i, y, (unsigned char)judul[i], C_TITLE);
+        }
+        put_at_cell(start + len, y, ' ', border);
+    }
+
+    update_cursor();
+}
+
+void vga_ok(const char *msg) {
+    vga_set_color(C_OK);
+    vga_puts("[ OK ] ");
+    if (msg) vga_puts(msg);
+    vga_putc('\n');
+    vga_set_color(C_NORMAL);
+}
+
+void vga_err(const char *msg) {
+    vga_set_color(C_ERR);
+    vga_puts("[ !! ] ");
+    if (msg) vga_puts(msg);
+    vga_putc('\n');
+    vga_set_color(C_NORMAL);
+}
+
+void vga_warn(const char *msg) {
+    vga_set_color(C_WARN);
+    vga_puts("[ !  ] ");
+    if (msg) vga_puts(msg);
+    vga_putc('\n');
+    vga_set_color(C_NORMAL);
 }
 
 void vga_backspace(void) {

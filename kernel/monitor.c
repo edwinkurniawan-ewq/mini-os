@@ -122,19 +122,19 @@ static void draw_widget(int repaint_background) {
 
     if (repaint_background) {
         vga_widget_fill(VGA_WIDGET_ROW, VGA_WIDGET_COL,
-                        VGA_WIDGET_ROWS, VGA_WIDGET_COLS, 0x1F);
+                        VGA_WIDGET_ROWS, VGA_WIDGET_COLS, C_HILITE);
     }
 
     row_border(line);
-    vga_widget_write(VGA_WIDGET_ROW, VGA_WIDGET_COL, line, 0x0E);
+    vga_widget_write(VGA_WIDGET_ROW, VGA_WIDGET_COL, line, C_TITLE);
 
     row_begin(line, &col);
     line_text(line, &col, "=== WOWIT OS THREAD & MEMORY MONITOR ===");
     row_end(line, &col);
-    vga_widget_write(VGA_WIDGET_ROW + 1, VGA_WIDGET_COL, line, 0x0E);
+    vga_widget_write(VGA_WIDGET_ROW + 1, VGA_WIDGET_COL, line, C_TITLE);
 
     row_border(line);
-    vga_widget_write(VGA_WIDGET_ROW + 2, VGA_WIDGET_COL, line, 0x0E);
+    vga_widget_write(VGA_WIDGET_ROW + 2, VGA_WIDGET_COL, line, C_TITLE);
 
     /* Jarak antar kolom minimal 2 karakter (STATUS -> MEMORI = 2 spasi). */
     row_begin(line, &col);
@@ -148,7 +148,7 @@ static void draw_widget(int repaint_background) {
     line_pad(line, &col, 36);
     line_text(line, &col, "WAKTU");
     row_end(line, &col);
-    vga_widget_write(VGA_WIDGET_ROW + 3, VGA_WIDGET_COL, line, 0x0F);
+    vga_widget_write(VGA_WIDGET_ROW + 3, VGA_WIDGET_COL, line, C_NORMAL);
 
     /* Tabel UTAMA dibaca langsung dari TCB kernel (task.c), bukan dari
      * array aktivitas buatan. T0 = task kernel. */
@@ -173,7 +173,7 @@ static void draw_widget(int repaint_background) {
         line_uint(line, &col, seconds);
         line_text(line, &col, " s");
         row_end(line, &col);
-        vga_widget_write(VGA_WIDGET_ROW + 4, VGA_WIDGET_COL, line, 0x1F);
+        vga_widget_write(VGA_WIDGET_ROW + 4, VGA_WIDGET_COL, line, C_HILITE);
         shown = 1;
     }
 
@@ -197,19 +197,19 @@ static void draw_widget(int repaint_background) {
         line_uint(line, &col, t->cpu_ticks);
         line_text(line, &col, " tick");
         row_end(line, &col);
-        vga_widget_write(VGA_WIDGET_ROW + 4 + shown, VGA_WIDGET_COL, line, 0x0F);
+        vga_widget_write(VGA_WIDGET_ROW + 4 + shown, VGA_WIDGET_COL, line, C_NORMAL);
         shown++;
     }
 
     for (int i = shown; i < TASK_ROWS; i++) {
         row_begin(line, &col);
         row_end(line, &col);
-        vga_widget_write(VGA_WIDGET_ROW + 4 + i, VGA_WIDGET_COL, line, 0x1F);
+        vga_widget_write(VGA_WIDGET_ROW + 4 + i, VGA_WIDGET_COL, line, C_HILITE);
     }
 
     /* Pemisah tabel TCB dengan riwayat aktivitas terakhir. */
     row_border(line);
-    vga_widget_write(VGA_WIDGET_ROW + 12, VGA_WIDGET_COL, line, 0x0E);
+    vga_widget_write(VGA_WIDGET_ROW + 12, VGA_WIDGET_COL, line, C_TITLE);
 
     for (int h = 0; h < HIST_ROWS; h++) {
         int idx = activity_next - HIST_ROWS + h;
@@ -226,7 +226,7 @@ static void draw_widget(int repaint_background) {
             line_text(line, &col, " tick");
         }
         row_end(line, &col);
-        vga_widget_write(VGA_WIDGET_ROW + 13 + h, VGA_WIDGET_COL, line, 0x1F);
+        vga_widget_write(VGA_WIDGET_ROW + 13 + h, VGA_WIDGET_COL, line, C_HILITE);
     }
 
     /* Footer ringkasan tetap di dasar widget. */
@@ -240,10 +240,10 @@ static void draw_widget(int repaint_background) {
                                      vfs_get_used_bytes()) / 1024u));
     line_text(line, &col, " KB");
     row_end(line, &col);
-    vga_widget_write(VGA_WIDGET_ROW + 16, VGA_WIDGET_COL, line, 0x1F);
+    vga_widget_write(VGA_WIDGET_ROW + 16, VGA_WIDGET_COL, line, C_HILITE);
 
     row_border(line);
-    vga_widget_write(VGA_WIDGET_ROW + 17, VGA_WIDGET_COL, line, 0x0E);
+    vga_widget_write(VGA_WIDGET_ROW + 17, VGA_WIDGET_COL, line, C_TITLE);
 }
 
 /* ---- API ---------------------------------------------------------------- */

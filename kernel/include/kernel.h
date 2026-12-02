@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "vga.h"
 
 void vga_clear(void);
 void vga_puts(const char* str);

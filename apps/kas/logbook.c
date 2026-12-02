@@ -73,10 +73,10 @@ int logbook_get_count(void) {
 }
 
 void logbook_print(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("=== BUKU LOG KAS ===\n");
     vga_puts("NO  JAM      AKSI   ID  DETAIL\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     for (int i = 0; i < log_count; i++) {
         log_entry_t *e = &logs[i];
@@ -108,7 +108,7 @@ void logbook_print(void) {
         vga_puts("\n");
     }
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("Total: ");
     print_int_val(log_count);
     vga_puts(" Catatan Thread Logger: ");
@@ -117,5 +117,5 @@ void logbook_print(void) {
     } else {
         vga_puts("tidak aktif (tidak ada sesi kas)\n");
     }
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 }

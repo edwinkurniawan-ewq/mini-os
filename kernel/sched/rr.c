@@ -218,16 +218,12 @@ void rr_run(const rr_task_t *tasks, int count) {
     int timeline_len = 0, truncated = 0;
 
     if (!tasks || count < 1 || count > (int)RR_SIM_MAX_TASKS) {
-        vga_set_color(0x0C);
-        vga_puts("[!] Jumlah task harus 1-8.\n");
-        vga_set_color(0x0F);
+        vga_warn("Jumlah task harus 1-8.");
         return;
     }
     for (int i = 0; i < count; i++) {
         if (tasks[i].burst < 1u || tasks[i].burst > RR_SIM_MAX_BURST) {
-            vga_set_color(0x0C);
-            vga_puts("[!] Burst harus 1-1000 tick.\n");
-            vga_set_color(0x0F);
+            vga_warn("Burst harus 1-1000 tick.");
             return;
         }
         remaining[i] = tasks[i].burst;
@@ -263,9 +259,9 @@ void rr_run(const rr_task_t *tasks, int count) {
     }
 
     /* ---- keluaran akhir saja ---- */
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("\n=== HASIL SIMULASI ROUND ROBIN ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("Quantum aktif: ");
     print_uint(rr_quantum);
     vga_puts(" tick | Task: ");
@@ -311,7 +307,7 @@ void rr_run(const rr_task_t *tasks, int count) {
         vga_puts("\n");
     }
 
-    vga_set_color(0x0A);
+    vga_set_color(C_OK);
     vga_puts("Rata-rata turnaround: ");
     print_uint(total_turnaround / (uint32_t)count);
     vga_puts(" tick | waiting: ");
@@ -319,7 +315,7 @@ void rr_run(const rr_task_t *tasks, int count) {
     vga_puts(" tick | context switch: ");
     print_uint(switches);
     vga_puts("x\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("(Ubah quantum dengan 'quantum <tick>' lalu ulangi untuk membandingkan.)\n");
 }
 
@@ -329,9 +325,7 @@ void rr_simulate(uint32_t task_count, uint32_t burst) {
 
     if (task_count < 1u || task_count > RR_SIM_MAX_TASKS ||
         burst < 1u || burst > RR_SIM_MAX_BURST) {
-        vga_set_color(0x0C);
-        vga_puts("[!] Parameter invalid. Rentang: task 1-8, burst 1-1000 tick.\n");
-        vga_set_color(0x0F);
+        vga_warn("Parameter invalid. Rentang: task 1-8, burst 1-1000 tick.");
         return;
     }
     for (uint32_t i = 0; i < task_count; i++) {
