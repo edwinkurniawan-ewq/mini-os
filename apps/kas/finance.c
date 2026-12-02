@@ -901,20 +901,20 @@ void finance_run(void) {
         }
         vga_set_color(C_NORMAL);
 
-        vga_puts(" 1. Lihat daftar transaksi\n");
-        vga_puts(" 2. Tambah transaksi\n");
-        vga_puts(" 3. Ubah nominal\n");
-        vga_puts(" 4. Hapus transaksi\n");
-        vga_puts(" 5. Simpan data\n");
-        vga_puts(" 6. Ekspor Laporan ke VFS (laporan_kas.txt)\n");
-        vga_puts(" 0. Keluar\n");
+        vga_puts(" 1. Lihat transaksi\n");
+        vga_puts(" 2. Tambah\n");
+        vga_puts(" 3. Ubah\n");
+        vga_puts(" 4. Hapus\n");
+        vga_puts(" 5. Simpan\n");
+        vga_puts(" 0. Kembali\n");
 
         if (protect_get_mode() == MODE_KERNEL) {
             vga_set_color(C_KERNEL);
+            vga_puts("[KERNEL] # ");
         } else {
-            vga_set_color(C_USER); /* Biru terang untuk prompt Pilih> di mode USER */
+            vga_set_color(C_USER);
+            vga_puts("[USER] > ");
         }
-        vga_puts("Pilih> ");
         vga_set_color(C_NORMAL);
 
         readline(choice_buf, sizeof(choice_buf));
@@ -938,14 +938,13 @@ void finance_run(void) {
         } else if (choice_buf[0] == '5' || choice_buf[0] == 's') {
             do_simpan();
         } else if (choice_buf[0] == '6') {
+            /* Cadangan fitur lama: ekspor laporan tanpa ditampilkan di menu. */
             do_ekspor();
         } else if (choice_buf[0] == '\0') {
             /* Enter kosong: lanjutkan */
             continue;
         } else {
-            vga_set_color(C_KERNEL);
-            vga_puts("Pilihan tidak valid. Silakan pilih 0 - 6.\n\n");
-            vga_set_color(C_NORMAL);
+            vga_err("Pilihan tidak valid. Silakan pilih 0 - 5.");
         }
     }
 }
