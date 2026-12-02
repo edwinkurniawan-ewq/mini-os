@@ -9,6 +9,7 @@
 #include "rr.h"
 #include "memory.h"
 #include "vfs.h"
+#include "ata.h"
 #include "logbook.h"
 #include "timer.h"
 
@@ -46,6 +47,12 @@ static void menu_info(void) {
     vga_puts(" B total / ");
     vga_put_int((int)vfs_get_used_bytes());
     vga_puts(" B terpakai\n");
+    vga_puts(" Disk ATA     : ");
+    if (ata_present()) {
+        vga_ok("terpasang (kas disimpan permanen)");
+    } else {
+        vga_warn("TIDAK ADA (kas hanya sementara di RAMDisk)");
+    }
     vga_puts(" Progres Tim  : Bootloader, CLI, Thread, Deadlock, Memori, VFS, App Kas\n");
     vga_puts(" Tim Anggota  :\n");
     vga_puts("   1. Edwin Kurniawan Eka Julianda (11251082) - PIC 1 (Core, Driver, CLI)\n");
@@ -194,6 +201,10 @@ void menu_run(void) {
     char pilihan[16];
 
     protect_set_mode(MODE_USER);
+
+    if (!ata_present()) {
+        vga_warn("Disk ATA tidak ditemukan. Data kas hanya sementara di RAMDisk.");
+    }
 
     for (;;) {
         menu_main_print();

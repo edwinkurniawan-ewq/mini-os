@@ -3,6 +3,7 @@
 #include "protect.h"
 #include "logbook.h"
 #include "vfs.h"
+#include "ata.h"
 #include "task.h"
 
 #define MAX_TRANSAKSI 20
@@ -166,13 +167,26 @@ static int hitung_saldo_unlocked(void) {
     return saldo;
 }
 
+/* Simpan ke disk ATA (permanen). RAMDisk VFS tetap dipakai sebagai cermin
+ * selama demo VFS. Return: 0 = tersimpan di ATA, 1 = hanya VFS (sementara),
+ * -1 = gagal total. Nama fungsi historis dipertahankan agar pemanggil lama
+ * tidak berubah. */
 static int finance_save_to_ramdisk_unlocked(void) {
     kas_store_t store;
     store.count = jumlah_data;
     for (int i = 0; i < jumlah_data; i++) {
         store.list[i] = buku_kas[i];
     }
-    return vfs_write("kas.dat", &store, sizeof(kas_store_t));
+
+    if (ata_present()) {
+        if (ata_write_kas(&store, sizeof(store), (uint32_t)store.count) == 0) {
+            (void)vfs_write("kas.dat", &store, sizeof(store));
+            return 0;
+        }
+    }
+
+    if (vfs_write("kas.dat", &store, sizeof(kas_store_t)) == 0) return 1;
+    return -1;
 }
 
 int finance_save_to_ramdisk(void) {
@@ -184,8 +198,33 @@ int finance_save_to_ramdisk(void) {
 }
 
 static int finance_load_from_ramdisk_unlocked(void) {
-    if (vfs_exists("kas.dat")) {
-        kas_store_t store;
+    kas_store_t store;
+    int got = 0;
+
+    /* Sumber utama: disk ATA. */
+    if (ata_present()) {
+        uint32_t count = 0;
+        int res = ata_read_kas(&store, sizeof(store), &count);
+        if (res == 0) {
+            if (count > (uint32_t)MAX_TRANSAKSI) count = MAX_TRANSAKSI;
+            jumlah_data = (int)count;
+            next_transaksi_id = 1;
+            for (int i = 0; i < jumlah_data; i++) {
+                buku_kas[i] = store.list[i];
+                if (buku_kas[i].id >= next_transaksi_id) {
+                    next_transaksi_id = buku_kas[i].id + 1;
+                }
+            }
+            return 1;
+        }
+        if (res == -2) {
+            /* Disk baru / belum diformat: tulis header valid. */
+            (void)ata_format_kas();
+        }
+    }
+
+    /* Cadangan: RAMDisk VFS (mis. saat disk ATA tidak terpasang). */
+    if (!got && vfs_exists("kas.dat")) {
         int bytes = vfs_read("kas.dat", &store, sizeof(kas_store_t));
         if (bytes == (int)sizeof(kas_store_t)) {
             int count = store.count;
@@ -200,10 +239,10 @@ static int finance_load_from_ramdisk_unlocked(void) {
                     next_transaksi_id = buku_kas[i].id + 1;
                 }
             }
-            return 1;
+            got = 1;
         }
     }
-    return 0;
+    return got;
 }
 
 int finance_load_from_ramdisk(void) {
@@ -504,17 +543,22 @@ static void print_int_width(int num, int width) {
     for (int i = len; i < width; i++) vga_putc(' ');
 }
 
+static void tabel_garis(char kiri, char tengah, char kanan) {
+    static const int lebar[4] = {6, 9, 13, 25};
+
+    vga_putc(kiri);
+    for (int kol = 0; kol < 4; kol++) {
+        for (int i = 0; i < lebar[kol]; i++) vga_putc('\xCD');
+        vga_putc(kol == 3 ? kanan : tengah);
+    }
+    vga_putc('\n');
+}
+
 static void print_tabel_transaksi(void) {
     vga_set_color(C_TITLE);
-    vga_puts("\xC9\xCD\xCD\xCD\xCD\xCD\xCD\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCB\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBB\n");
+    tabel_garis('\xC9', '\xCB', '\xBB');
     vga_puts("\xBA ID   \xBA TIPE    \xBA NOMINAL     \xBA KETERANGAN              \xBA\n");
-    vga_puts("\xCC\xCD\xCD\xCD\xCD\xCD\xCD\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCE\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xB9\n");
+    tabel_garis('\xCC', '\xCE', '\xB9');
     vga_set_color(C_NORMAL);
 
     int total_aktif = 0;
@@ -530,7 +574,7 @@ static void print_tabel_transaksi(void) {
         vga_puts("\xBA ");
         print_int_width(buku_kas[i].id, 4);
         vga_puts(" \xBA ");
-        vga_puts(buku_kas[i].tipe == '+' ? "(+)    " : "(-)    ");
+        vga_puts(buku_kas[i].tipe == '+' ? "(+)     " : "(-)     ");
         vga_puts("\xBA ");
         print_int_width(buku_kas[i].nominal, 11);
         vga_puts(" \xBA ");
@@ -543,10 +587,7 @@ static void print_tabel_transaksi(void) {
     }
 
     vga_set_color(C_TITLE);
-    vga_puts("\xC8\xCD\xCD\xCD\xCD\xCD\xCD\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCA\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD"
-             "\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xCD\xBC\n");
+    tabel_garis('\xC8', '\xCA', '\xBC');
     vga_puts("Total: ");
     print_int(total_aktif);
     vga_puts(" transaksi | Saldo: Rp");
@@ -636,22 +677,27 @@ static void do_tambah_locked(void) {
     buku_kas[idx].nominal = nominal;
     f_strcpy(buku_kas[idx].ket, in_ket, sizeof(buku_kas[idx].ket));
 
-    /* Otomatis simpan data transaksi langsung ke RAMDisk */
+    /* Simpan otomatis: disk ATA (permanen) + cermin RAMDisk. */
     int save_res = finance_save_to_ramdisk_unlocked();
 
     /* Catat ke buku log */
     logbook_add("TAMBAH", buku_kas[idx].id, tipe, in_ket);
 
     if (save_res == 0) {
-        vga_ok("Transaksi berhasil dicatat & disimpan ke RAMDisk.");
+        vga_ok("Transaksi berhasil dicatat & disimpan permanen ke disk ATA.");
         vga_puts("       ID #");
         print_int(buku_kas[idx].id);
         vga_puts(" (");
         vga_puts(tipe == '+' ? "Pemasukan Rp" : "Pengeluaran Rp");
         print_int(nominal);
         vga_puts(")\n\n");
+    } else if (save_res == 1) {
+        vga_warn("Transaksi tersimpan sementara di RAMDisk (disk ATA tidak ada).");
+        vga_puts("       ID #");
+        print_int(buku_kas[idx].id);
+        vga_puts("\n\n");
     } else {
-        vga_warn("Transaksi tercatat di memori, tetapi gagal disimpan ke RAMDisk.");
+        vga_warn("Transaksi tercatat di memori, tetapi gagal disimpan.");
         vga_puts("       ID #");
         print_int(buku_kas[idx].id);
         vga_puts("\n\n");
@@ -705,7 +751,7 @@ static void do_ubah_locked(void) {
     finance_save_to_ramdisk_unlocked();
     logbook_add("UBAH", target_id, buku_kas[found_idx].tipe, "Nominal diubah");
 
-    vga_ok("Transaksi berhasil diubah & disimpan ke RAMDisk.");
+    vga_ok("Transaksi berhasil diubah & disimpan.");
     vga_puts("       ID #");
     print_int(target_id);
     vga_puts(" menjadi Rp");
@@ -749,7 +795,7 @@ static void do_hapus_locked(void) {
     finance_save_to_ramdisk_unlocked();
     logbook_add("HAPUS", target_id, buku_kas[found_idx].tipe, "Transaksi dihapus");
 
-    vga_ok("Transaksi berhasil dihapus dari sistem & RAMDisk.");
+    vga_ok("Transaksi berhasil dihapus dari sistem.");
     vga_puts("       ID #");
     print_int(target_id);
     vga_puts("\n\n");
@@ -763,13 +809,19 @@ static void do_simpan_locked(void) {
 
     int res = finance_save_to_ramdisk_unlocked();
     if (res == 0) {
-        logbook_add("SIMPAN", -1, ' ', "Data disimpan ke RAMDisk");
-        vga_ok("Data transaksi berhasil disimpan ke RAMDisk (kas.dat).");
+        logbook_add("SIMPAN", -1, ' ', "Data disimpan ke disk ATA");
+        vga_ok("Data transaksi berhasil disimpan permanen ke disk ATA.");
+        vga_puts("       Jumlah item aktif: ");
+        print_int(hitung_aktif_unlocked());
+        vga_puts("\n\n");
+    } else if (res == 1) {
+        logbook_add("SIMPAN", -1, ' ', "Data disimpan ke RAMDisk (sementara)");
+        vga_warn("Disk ATA tidak ada; data hanya disimpan sementara di RAMDisk.");
         vga_puts("       Jumlah item aktif: ");
         print_int(hitung_aktif_unlocked());
         vga_puts("\n\n");
     } else {
-        vga_warn("Gagal menyimpan data ke RAMDisk.");
+        vga_warn("Gagal menyimpan data.");
     }
 }
 

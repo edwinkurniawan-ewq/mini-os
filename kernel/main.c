@@ -4,6 +4,7 @@
 #include "protect.h"
 #include "logbook.h"
 #include "vfs.h"
+#include "ata.h"
 #include "task.h"
 #include "thread.h"
 #include "rr.h"
@@ -31,6 +32,7 @@ void kernel_main(void) {
     sync_init();
     protect_init();
     vfs_init();
+    ata_init();                 /* deteksi disk permanen (opsional) */
     logbook_init();
     finance_init();
     rr_init();
