@@ -27,7 +27,7 @@ ke rutin context switch di `kernel/sched/switch.asm`.
 
 ## Cara menguji
 
-Di Kernel Mode, jalankan `preempt-test` (atau menu Kernel nomor 1). Dua thread
+Di Kernel Mode, pilih menu nomor 1 `Round Robin (CPU preemptive)`. Dua thread
 CPU-bound berjalan tanpa `task_yield()` manual. Jika preemption berjalan,
 kedua thread selesai dan jejak context switch menunjukkan pergantian T1/T2.
 
