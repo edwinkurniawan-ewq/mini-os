@@ -16,6 +16,8 @@ Perombakan dilakukan bertahap dalam 6 fase. Setiap fase membangun ulang kernel
 | 4 | `4b242c0` | Menu utama 1/2/3, menu User/Kas, menu Kernel, prompt berwarna |
 | 5 | `1fd90ec` | Hapus total monitor/popup, daftar thread dari TCB asli |
 | 6 | `f087db3` | Driver ATA PIO, format/checksum, penyimpanan kas permanen |
+| UI | `fe2b302` | Dashboard User Mode (thread + transaksi) dan password Kernel |
+| Docs | `250500d`, `c182f7d` | `LAPORAN_PERUBAHAN.md`, README, koreksi dokumentasi |
 
 ## 2. Hasil Build
 
@@ -24,7 +26,8 @@ Perombakan dilakukan bertahap dalam 6 fase. Setiap fase membangun ulang kernel
 | Baseline | 0 | 0 | 114.832 byte |
 | Akhir Fase 1 | 0 | 0 | 114.740 byte |
 | Akhir Fase 5 | 0 | 0 | 104.832 byte |
-| Akhir Fase 6 (final) | 0 | 0 | 109.640 byte |
+| Akhir Fase 6 | 0 | 0 | 109.640 byte |
+| Dashboard UI + password | 0 | 0 | 114.652 byte |
 
 Build final dijalankan dengan `make clean && make`; tidak ada error maupun warning.
 
@@ -50,7 +53,11 @@ Build final dijalankan dengan `make clean && make`; tidak ada error maupun warni
 - Kernel Mode berisi 7 item sesuai daftar, dengan `0. Kembali`.
 - Prompt `[USER] >` biru dan `[KERNEL] #` merah.
 - Input salah menghasilkan pesan error merah.
-- Password kernel lama tidak dipakai lagi; akses Kernel Mode lewat menu 3.
+- Akses Kernel Mode dilindungi kata sandi `wowit123` (maksimal 3 percobaan,
+  input disensor `*`).
+- User Mode memakai layar terbagi: panel kiri thread/aktivitas (READY, RUNNING,
+  WAITING, TERMINATED), panel kanan transaksi terbaru, dan terminal Kas di bawah.
+  Status berubah saat menunggu input keyboard.
 
 ### Monitor
 - `kernel/monitor.c`, `kernel/include/monitor.h`, seluruh `monitor_*`,
@@ -83,6 +90,11 @@ Lingkungan: `qemu-system-i386` 11.1.3, boot `-kernel build/kernel.bin`.
 | Simpan otomatis ke disk ATA | LULUS | `disk.img` terisi; reboot memuat ulang data |
 | Persistensi setelah reboot | LULUS | Transaksi ID #1 dan saldo Rp50.000 muncul lagi |
 | Tanpa disk ATA | LULUS | Peringatan "Disk ATA tidak ditemukan" tampil |
+| Password Kernel salah | LULUS | Pesan merah, sisa percobaan berkurang |
+| Password Kernel benar (`wowit123`) | LULUS | Masuk menu Kernel Mode |
+| Dashboard User Mode terbagi | LULUS | Panel thread kiri, transaksi kanan, terminal bawah |
+| State WAITING saat input | LULUS | `terminal`, `keyboard`, `kas` berubah WAITING |
+| Tambah transaksi + update panel | LULUS | Transaksi baru muncul di panel kanan |
 | Menu `3. Kernel Mode` + input salah | LULUS | Menu dan pesan error merah tampil |
 | Preemption nyata (timing IRQ0) | BELUM DIUJI | Bukti statis ada di `docs/PREEMPTION.md` |
 | Uji Round Robin / sync / deadlock / memori / VFS / security | BELUM DIUJI | Menu tampil, eksekusi tiap uji belum dijalankan |

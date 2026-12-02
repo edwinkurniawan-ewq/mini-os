@@ -63,7 +63,8 @@ mode dilakukan langsung dari menu utama, tanpa kata sandi.
   `[AKSES DITOLAK]`.
 
 ### B. Kernel Mode
-* **Cara Akses:** Pilih menu `3. Kernel Mode` pada menu utama.
+* **Cara Akses:** Pilih menu `3. Kernel Mode`, lalu masukkan kata sandi
+  (**default: `wowit123`**, maksimal 3 percobaan, input disensor `*`).
 * **Prompt:** `[KERNEL] #` berwarna merah.
 * **Isi Menu:** Round Robin (CPU preemptive), Mutex & Semaphore, Deadlock, Memori,
   VFS, Security (izin), dan Daftar thread. Pilih `0` untuk kembali ke menu utama.
@@ -85,6 +86,14 @@ menghasilkan pesan kesalahan berwarna merah dan menu dicetak ulang.
 | `3. Kernel Mode` | Membuka menu pengujian dan konfigurasi kernel. |
 
 ### B. Menu User Mode — WOWIT Kas
+Saat masuk User Mode, layar terbagi menjadi tiga bagian:
+
+* **Kiri atas:** panel thread/aktivitas (`kernel`, `terminal`, `keyboard`, `kas`,
+  dan TCB asli lain bila ada) dengan status `READY`, `RUNNING`, `WAITING`, atau
+  `TERMINATED`. Status berubah saat menunggu input keyboard.
+* **Kanan atas:** panel transaksi terbaru (ID, tanda `+`/`-`, nominal, keterangan).
+* **Bawah:** terminal Kas dan prompt `[USER] >`.
+
 | Pilihan | Fungsi |
 | :--- | :--- |
 | `1. Lihat transaksi` | Menampilkan tabel transaksi dan saldo akhir. |
