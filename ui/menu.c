@@ -12,6 +12,7 @@
 #include "ata.h"
 #include "logbook.h"
 #include "timer.h"
+#include "keyboard.h"
 
 static void menu_pause(void) {
     vga_set_color(C_DIM);
@@ -66,6 +67,62 @@ static void menu_info(void) {
 static int menu_streq(const char *a, const char *b) {
     while (*a && *a == *b) { a++; b++; }
     return *a == *b;
+}
+
+#define KERNEL_PASSWORD "wowit123"
+#define KERNEL_PASSWORD_MAX 24
+
+/* Input kata sandi dengan echo bintang. */
+static void menu_read_password(char *buf, int maxlen) {
+    int len = 0;
+
+    for (;;) {
+        char c = keyboard_getchar();
+        if (c == '\n') {
+            vga_putc('\n');
+            break;
+        }
+        if (c == '\b') {
+            if (len > 0) {
+                len--;
+                vga_backspace();
+            }
+            continue;
+        }
+        if (c >= 32 && c < 127 && len < maxlen - 1) {
+            buf[len++] = c;
+            vga_putc('*');
+        }
+    }
+    buf[len] = '\0';
+}
+
+/* Maksimal 3 percobaan, sama seperti perilaku lama. */
+static int menu_kernel_login(void) {
+    char pass[KERNEL_PASSWORD_MAX];
+
+    for (int percobaan = 1; percobaan <= 3; percobaan++) {
+        vga_set_color(C_KERNEL);
+        vga_puts("\nKata sandi Kernel Mode: ");
+        vga_set_color(C_NORMAL);
+
+        menu_read_password(pass, (int)sizeof(pass));
+
+        if (menu_streq(pass, KERNEL_PASSWORD)) {
+            vga_ok("Kata sandi benar. Masuk Kernel Mode.");
+            return 1;
+        }
+
+        vga_err("Kata sandi salah.");
+        if (percobaan < 3) {
+            vga_puts("Sisa percobaan: ");
+            vga_put_int(3 - percobaan);
+            vga_puts("\n");
+        }
+    }
+
+    vga_err("Akses Kernel Mode ditolak. Kembali ke User Mode.");
+    return 0;
 }
 
 static void menu_security(void) {
@@ -216,7 +273,9 @@ void menu_run(void) {
             protect_set_mode(MODE_USER);
             finance_run();
         } else if (pilihan[0] == '3' && pilihan[1] == '\0') {
-            menu_kernel();
+            if (menu_kernel_login()) {
+                menu_kernel();
+            }
         } else if (pilihan[0] == '\0') {
             continue;
         } else {

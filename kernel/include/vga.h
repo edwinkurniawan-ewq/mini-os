@@ -35,6 +35,18 @@ void vga_puts_at(int x, int y, const char *text, uint8_t color);
 void vga_hline(int x, int y, int w);
 void vga_box(int x, int y, int w, int h, const char *judul);
 
+/* Area terminal bisa digeser ke bawah agar bagian atas dipakai dashboard.
+ * 0 = perilaku terminal penuh (default). */
+void vga_set_console_top(int top);
+int  vga_get_console_top(void);
+
+/* Gambar langsung ke layar tanpa menyentuh riwayat/posisi terminal.
+ * Dipakai panel dashboard yang digambar ulang berkala. */
+void vga_screen_puts_at(int x, int y, const char *text, uint8_t color);
+void vga_screen_fill(int x, int y, int w, int h, char c, uint8_t color);
+void vga_screen_box(int x, int y, int w, int h, const char *judul,
+                    uint8_t border_color);
+
 void vga_scroll_up(void);
 void vga_scroll_down(void);
 void vga_scroll_home(void);

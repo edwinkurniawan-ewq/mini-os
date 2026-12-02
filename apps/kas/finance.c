@@ -5,6 +5,7 @@
 #include "vfs.h"
 #include "ata.h"
 #include "task.h"
+#include "keyboard.h"
 
 #define MAX_TRANSAKSI 20
 
@@ -28,6 +29,12 @@ typedef struct {
 static transaksi_t buku_kas[MAX_TRANSAKSI];
 static int jumlah_data = 0;
 static int next_transaksi_id = 1;
+
+/* ---- State dashboard User Mode ----------------------------------------- */
+static int kas_ui_active = 0;    /* 1 = layar terbagi dashboard + terminal */
+static int kas_ui_waiting = 0;   /* 1 = sedang menunggu input keyboard */
+static int kas_ui_busy = 0;      /* 1 = sedang memproses aksi kas */
+static void kas_dashboard_draw(void);
 
 /* ---- Kunci Catatan Keuangan Pribadi (WOWIT Kas) ------------------------- */
 /* kas_mutex     : melindungi seluruh data transaksi & saldo pribadi.         */
@@ -85,6 +92,10 @@ static void print_int(int num) {
 
 static void readline(char *buf, int maxlen) {
     int len = 0;
+
+    kas_ui_waiting = 1;
+    if (kas_ui_active) kas_dashboard_draw();
+
     for (;;) {
         char c = keyboard_getchar();
         if (c == '\n') {
@@ -102,6 +113,9 @@ static void readline(char *buf, int maxlen) {
         }
     }
     buf[len] = '\0';
+
+    kas_ui_waiting = 0;
+    if (kas_ui_active) kas_dashboard_draw();
 }
 
 /* Parser nominal fleksibel: mendukung '50000', '+50000', '-20000', 'Rp 50.000', dll. */
@@ -930,10 +944,153 @@ static void do_ekspor(void) {
 }
 
 /* =========================================================================
+ * DASHBOARD USER MODE: panel thread (kiri) + transaksi (kanan)
+ * ========================================================================= */
+
+static int ui_len(const char *s) {
+    int n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+static void ui_itoa(int value, char *buf) {
+    char tmp[16];
+    int i = 0, n = 0;
+
+    if (value == 0) {
+        buf[0] = '0';
+        buf[1] = '\0';
+        return;
+    }
+    if (value < 0) {
+        buf[n++] = '-';
+        value = -value;
+    }
+    while (value > 0) {
+        tmp[i++] = (char)('0' + (value % 10));
+        value /= 10;
+    }
+    while (i > 0) buf[n++] = tmp[--i];
+    buf[n] = '\0';
+}
+
+static void ui_text(int x, int y, const char *s, int maxw, uint8_t color) {
+    char buf[64];
+    int i = 0;
+
+    while (i < maxw && i < 63 && s[i]) {
+        buf[i] = s[i];
+        i++;
+    }
+    buf[i] = '\0';
+    vga_screen_puts_at(x, y, buf, color);
+}
+
+static void ui_int_right(int x, int y, int value, int width, uint8_t color) {
+    char buf[16];
+    ui_itoa(value, buf);
+    int n = ui_len(buf);
+    if (n > width) n = width;
+    vga_screen_puts_at(x + width - n, y, buf, color);
+}
+
+static const char *ui_state_text(task_state_t st) {
+    switch (st) {
+        case TASK_NEW:        return "NEW";
+        case TASK_READY:      return "READY";
+        case TASK_RUNNING:    return "RUNNING";
+        case TASK_WAITING:    return "WAITING";
+        case TASK_TERMINATED: return "TERMINATED";
+        default:              return "?";
+    }
+}
+
+static uint8_t ui_state_color(task_state_t st) {
+    switch (st) {
+        case TASK_NEW:        return C_DIM;
+        case TASK_READY:      return C_USER;
+        case TASK_RUNNING:    return C_OK;
+        case TASK_WAITING:    return C_WARN;
+        case TASK_TERMINATED: return C_KERNEL;
+        default:              return C_NORMAL;
+    }
+}
+
+static void ui_thread_row(int y, const char *nama, const char *status,
+                          uint8_t color) {
+    ui_text(2, y, nama, 16, C_NORMAL);
+    ui_text(20, y, status, 17, color);
+}
+
+static void kas_dashboard_draw(void) {
+    int y;
+
+    if (!kas_ui_active) return;
+
+    /* ---- Panel kiri: thread / aktivitas ---- */
+    vga_screen_box(0, 0, 40, 10, "THREAD / AKTIVITAS", C_USER);
+    ui_text(2, 1, "THREAD", 16, C_DIM);
+    ui_text(20, 1, "STATUS", 17, C_DIM);
+
+    y = 2;
+    ui_thread_row(y++, "kernel", "RUNNING", C_OK);
+    ui_thread_row(y++, "terminal", kas_ui_waiting ? "WAITING" : "RUNNING",
+                  kas_ui_waiting ? C_WARN : C_OK);
+    ui_thread_row(y++, "keyboard", kas_ui_waiting ? "WAITING" : "READY",
+                  kas_ui_waiting ? C_WARN : C_USER);
+    ui_thread_row(y++, "kas",
+                  kas_ui_waiting ? "WAITING" : (kas_ui_busy ? "RUNNING" : "READY"),
+                  kas_ui_waiting ? C_WARN : (kas_ui_busy ? C_OK : C_USER));
+
+    /* TCB asli: tampilkan selain kernel (id 0) bila ada. */
+    int total = task_total();
+    int ditampilkan = 0;
+    for (int i = 0; i < total && y <= 8; i++) {
+        tcb_t *t = task_get(i);
+        if (!t || t->id == 0) continue;
+        ui_thread_row(y++, t->name[0] ? t->name : "task",
+                      ui_state_text(t->state), ui_state_color(t->state));
+        ditampilkan++;
+    }
+    if (y <= 8 && total > ditampilkan + 1) {
+        char sisa[24];
+        sisa[0] = '.'; sisa[1] = '.'; sisa[2] = '.'; sisa[3] = ' ';
+        ui_itoa(total - ditampilkan - 1, sisa + 4);
+        int n = ui_len(sisa);
+        sisa[n] = ' '; sisa[n + 1] = 't'; sisa[n + 2] = 'h'; sisa[n + 3] = 'r';
+        sisa[n + 4] = '\0';
+        ui_text(2, 8, sisa, 36, C_DIM);
+    }
+
+    /* ---- Panel kanan: transaksi terbaru ---- */
+    vga_screen_box(40, 0, 40, 10, "TRANSAKSI TERBARU", C_USER);
+    ui_text(42, 1, "ID  +/-  NOMINAL    KETERANGAN", 36, C_DIM);
+
+    y = 2;
+    int ada = 0;
+    for (int i = jumlah_data - 1; i >= 0 && y <= 8; i--) {
+        if (!buku_kas[i].aktif) continue;
+
+        ada = 1;
+        ui_int_right(42, y, buku_kas[i].id, 3, C_NORMAL);
+        char tipe[2];
+        tipe[0] = buku_kas[i].tipe;
+        tipe[1] = '\0';
+        ui_text(46, y, tipe, 1, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
+        ui_int_right(48, y, buku_kas[i].nominal, 10, C_NORMAL);
+        ui_text(59, y, buku_kas[i].ket, 19, C_NORMAL);
+        y++;
+    }
+    if (!ada) {
+        ui_text(42, 2, "(belum ada transaksi)", 36, C_DIM);
+    }
+}
+
+/* =========================================================================
  * SUB-SHELL CATATAN KEUANGAN PRIBADI (WOWIT KAS)
  * ========================================================================= */
 void finance_run(void) {
-    /* Muat ulang data terbaru dari RAMDisk */
+    /* Muat ulang data terbaru dari disk/RAMDisk */
     finance_load_from_ramdisk();
 
     /* Thread logger dimulai saat aplikasi dibuka */
@@ -941,25 +1098,33 @@ void finance_run(void) {
     logbook_set_logger_active(1);
     logbook_add("MASUK", -1, ' ', "Catatan keuangan pribadi dibuka");
 
+    /* Aktifkan layar terbagi: dashboard 10 baris + terminal 15 baris. */
+    kas_ui_active = 1;
+    kas_ui_waiting = 0;
+    kas_ui_busy = 0;
+    vga_set_console_top(10);
+    vga_clear();
+    kas_dashboard_draw();
+    keyboard_set_wait_hook(kas_dashboard_draw);
+
     char choice_buf[16];
 
+    if (protect_get_mode() == MODE_KERNEL) {
+        vga_set_color(C_KERNEL);
+        vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode KERNEL) ===\n");
+    } else {
+        vga_set_color(C_USER);
+        vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode USER) ===\n");
+    }
+    vga_set_color(C_NORMAL);
+    vga_puts(" 1. Lihat transaksi\n");
+    vga_puts(" 2. Tambah\n");
+    vga_puts(" 3. Ubah\n");
+    vga_puts(" 4. Hapus\n");
+    vga_puts(" 5. Simpan\n");
+    vga_puts(" 0. Kembali\n");
+
     for (;;) {
-        if (protect_get_mode() == MODE_KERNEL) {
-            vga_set_color(C_KERNEL);
-            vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode KERNEL) ===\n\n");
-        } else {
-            vga_set_color(C_USER); /* Biru terang untuk mode USER */
-            vga_puts("=== CATATAN KEUANGAN PRIBADI - WOWIT KAS (mode USER) ===\n\n");
-        }
-        vga_set_color(C_NORMAL);
-
-        vga_puts(" 1. Lihat transaksi\n");
-        vga_puts(" 2. Tambah\n");
-        vga_puts(" 3. Ubah\n");
-        vga_puts(" 4. Hapus\n");
-        vga_puts(" 5. Simpan\n");
-        vga_puts(" 0. Kembali\n");
-
         if (protect_get_mode() == MODE_KERNEL) {
             vga_set_color(C_KERNEL);
             vga_puts("[KERNEL] # ");
@@ -979,7 +1144,12 @@ void finance_run(void) {
             task_register_logger_stop(logger_id);
             logbook_set_logger_active(0);
             break;
-        } else if (choice_buf[0] == '1' || choice_buf[0] == 'l') {
+        }
+
+        kas_ui_busy = 1;
+        kas_dashboard_draw();
+
+        if (choice_buf[0] == '1' || choice_buf[0] == 'l') {
             do_lihat();
         } else if (choice_buf[0] == '2' || choice_buf[0] == 't') {
             do_tambah();
@@ -994,9 +1164,20 @@ void finance_run(void) {
             do_ekspor();
         } else if (choice_buf[0] == '\0') {
             /* Enter kosong: lanjutkan */
+            kas_ui_busy = 0;
             continue;
         } else {
             vga_err("Pilihan tidak valid. Silakan pilih 0 - 5.");
         }
+
+        kas_ui_busy = 0;
+        kas_dashboard_draw();
     }
+
+    /* Kembalikan terminal penuh untuk menu utama. */
+    keyboard_set_wait_hook(0);
+    kas_ui_active = 0;
+    kas_ui_waiting = 0;
+    vga_set_console_top(0);
+    vga_clear();
 }

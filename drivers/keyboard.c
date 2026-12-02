@@ -17,6 +17,13 @@ static const char shifted[128] = {
 };
 
 static int shift = 0;
+static void (*wait_hook)(void) = 0;
+static uint32_t hook_last_tick = 0;
+
+void keyboard_set_wait_hook(void (*hook)(void)) {
+    wait_hook = hook;
+    hook_last_tick = timer_get_ticks();
+}
 
 /* Helper komunikasi PS/2 Controller */
 static void ps2_wait_write(void) {
@@ -75,7 +82,15 @@ char keyboard_getchar(void) {
         timer_poll_ticks();
 
         uint8_t status = inb(0x64);
-        if (!(status & 1)) continue; /* Tunggu sampai ada data di buffer */
+        if (!(status & 1)) {
+            /* Saat menganggur, beri kesempatan dashboard memperbarui state. */
+            uint32_t now = timer_get_ticks();
+            if (wait_hook && (uint32_t)(now - hook_last_tick) >= 10) {
+                hook_last_tick = now;
+                wait_hook();
+            }
+            continue; /* Tunggu sampai ada data di buffer */
+        }
 
         uint8_t data = inb(0x60);
 

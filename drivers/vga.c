@@ -9,6 +9,7 @@ static uint16_t history[MAX_HISTORY][VGA_W];
 static int row = 0;          // Baris aktif di dalam history (0 .. MAX_HISTORY-1)
 static int col = 0;          // Kolom aktif (0 .. 79)
 static int view_offset = 0;  // Baris teratas history yang sedang ditampilkan di layar
+static int console_top = 0;  // Baris layar pertama untuk terminal (dashboard di atas)
 static uint8_t color = C_NORMAL;
 
 static uint16_t vga_entry(char c, uint8_t col_attr) {
@@ -23,8 +24,9 @@ static void update_cursor(void) {
     outb(0x3D4, 0x0B); outb(0x3D5, 0x0F);
 
     // Kursor hanya tampil kalau posisi ketik aktif masuk di layar yang sedang dilihat
-    if (row >= view_offset && row < view_offset + VGA_H) {
-        int screen_row = row - view_offset;
+    int height = VGA_H - console_top;
+    if (row >= view_offset && row < view_offset + height) {
+        int screen_row = console_top + (row - view_offset);
         pos = (uint16_t)(screen_row * VGA_W + col);
         outb(0x3D4, 0x0F); outb(0x3D5, pos & 0xFF);
         outb(0x3D4, 0x0E); outb(0x3D5, (pos >> 8) & 0xFF);
@@ -37,21 +39,23 @@ static void update_cursor(void) {
 }
 
 static void vga_refresh(void) {
-    int max_offset = (row >= VGA_H) ? (row - VGA_H + 1) : 0;
+    int height = VGA_H - console_top;
+    int max_offset = (row >= height) ? (row - height + 1) : 0;
     int is_scrolled = (view_offset < max_offset);
 
-    for (int r = 0; r < VGA_H; r++) {
+    for (int r = 0; r < height; r++) {
         int hist_idx = view_offset + r;
+        int screen_row = console_top + r;
         for (int c = 0; c < VGA_W; c++) {
             if (hist_idx < MAX_HISTORY) {
-                VGA[r * VGA_W + c] = history[hist_idx][c];
+                VGA[screen_row * VGA_W + c] = history[hist_idx][c];
             } else {
-                VGA[r * VGA_W + c] = vga_entry(' ', color);
+                VGA[screen_row * VGA_W + c] = vga_entry(' ', color);
             }
         }
     }
 
-    if (is_scrolled) {
+    if (is_scrolled && console_top == 0) {
         /* Indikator riwayat gulir sesuai referensi */
         const char *badge = " RIWAYAT - gulir ke bawah / End ";
         int b_len = 0;
@@ -85,8 +89,9 @@ static void newline(void) {
     }
 
     // Ikuti baris paling bawah saat ada baris baru
-    if (row >= VGA_H) {
-        view_offset = row - VGA_H + 1;
+    int height = VGA_H - console_top;
+    if (row >= height) {
+        view_offset = row - height + 1;
     } else {
         view_offset = 0;
     }
@@ -95,7 +100,8 @@ static void newline(void) {
 
 static void put_char(char c) {
     // Kalau user sedang lihat atas lalu mengetik, otomatis balik ke paling bawah
-    int bottom_offset = (row >= VGA_H) ? (row - VGA_H + 1) : 0;
+    int height = VGA_H - console_top;
+    int bottom_offset = (row >= height) ? (row - height + 1) : 0;
     if (view_offset != bottom_offset) {
         view_offset = bottom_offset;
         vga_refresh();
@@ -107,8 +113,8 @@ static void put_char(char c) {
     }
 
     history[row][col] = vga_entry(c, color);
-    if (row >= view_offset && row < view_offset + VGA_H) {
-        VGA[(row - view_offset) * VGA_W + col] = history[row][col];
+    if (row >= view_offset && row < view_offset + height) {
+        VGA[(console_top + row - view_offset) * VGA_W + col] = history[row][col];
     }
 
     if (++col == VGA_W) {
@@ -242,6 +248,84 @@ void vga_box(int x, int y, int w, int h, const char *judul) {
     update_cursor();
 }
 
+/* ---- Dashboard: area terminal & gambar langsung ke layar ----------------- */
+
+void vga_set_console_top(int top) {
+    if (top < 0) top = 0;
+    if (top > VGA_H - 3) top = VGA_H - 3;
+
+    console_top = top;
+    row = 0;
+    col = 0;
+    view_offset = 0;
+    vga_refresh();
+}
+
+int vga_get_console_top(void) {
+    return console_top;
+}
+
+static void screen_cell(int x, int y, unsigned char c, uint8_t attr) {
+    if (x < 0 || x >= VGA_W || y < 0 || y >= VGA_H) return;
+    VGA[y * VGA_W + x] = vga_entry((char)c, attr);
+}
+
+void vga_screen_puts_at(int x, int y, const char *text, uint8_t attr) {
+    if (!text) return;
+
+    while (*text) {
+        unsigned char c = (unsigned char)*text++;
+        if (c == '\n') {
+            y++;
+            x = 0;
+            continue;
+        }
+        screen_cell(x, y, c, attr);
+        x++;
+    }
+    update_cursor();
+}
+
+void vga_screen_fill(int x, int y, int w, int h, char c, uint8_t attr) {
+    for (int r = 0; r < h; r++) {
+        for (int k = 0; k < w; k++) screen_cell(x + k, y + r, (unsigned char)c, attr);
+    }
+    update_cursor();
+}
+
+void vga_screen_box(int x, int y, int w, int h, const char *judul,
+                    uint8_t border_color) {
+    if (w < 4 || h < 3) return;
+
+    vga_screen_fill(x, y, w, h, ' ', C_NORMAL);
+
+    screen_cell(x, y, 0xC9, border_color);
+    for (int i = 1; i < w - 1; i++) screen_cell(x + i, y, 0xCD, border_color);
+    screen_cell(x + w - 1, y, 0xBB, border_color);
+
+    for (int r = 1; r < h - 1; r++) {
+        screen_cell(x, y + r, 0xBA, border_color);
+        screen_cell(x + w - 1, y + r, 0xBA, border_color);
+    }
+
+    screen_cell(x, y + h - 1, 0xC8, border_color);
+    for (int i = 1; i < w - 1; i++) screen_cell(x + i, y + h - 1, 0xCD, border_color);
+    screen_cell(x + w - 1, y + h - 1, 0xBC, border_color);
+
+    if (judul && judul[0]) {
+        int len = 0;
+        while (judul[len] && x + 2 + len < x + w - 1) len++;
+
+        int start = x + (w - len) / 2;
+        if (start < x + 1) start = x + 1;
+
+        screen_cell(start - 1, y, ' ', border_color);
+        for (int i = 0; i < len; i++) screen_cell(start + i, y, (unsigned char)judul[i], C_TITLE);
+        screen_cell(start + len, y, ' ', border_color);
+    }
+    update_cursor();
+}
+
 void vga_ok(const char *msg) {
     vga_set_color(C_OK);
     vga_puts("[ OK ] ");
@@ -276,8 +360,9 @@ void vga_backspace(void) {
         return;
     }
     history[row][col] = vga_entry(' ', color);
-    if (row >= view_offset && row < view_offset + VGA_H) {
-        VGA[(row - view_offset) * VGA_W + col] = history[row][col];
+    int height = VGA_H - console_top;
+    if (row >= view_offset && row < view_offset + height) {
+        VGA[(console_top + row - view_offset) * VGA_W + col] = history[row][col];
     }
     update_cursor();
 }
@@ -291,7 +376,8 @@ void vga_scroll_up(void) {
 }
 
 void vga_scroll_down(void) {
-    int max_offset = (row >= VGA_H) ? (row - VGA_H + 1) : 0;
+    int height = VGA_H - console_top;
+    int max_offset = (row >= height) ? (row - height + 1) : 0;
     if (view_offset < max_offset) {
         view_offset += 5;
         if (view_offset > max_offset) view_offset = max_offset;
@@ -305,7 +391,8 @@ void vga_scroll_home(void) {
 }
 
 void vga_scroll_end(void) {
-    int max_offset = (row >= VGA_H) ? (row - VGA_H + 1) : 0;
+    int height = VGA_H - console_top;
+    int max_offset = (row >= height) ? (row - height + 1) : 0;
     view_offset = max_offset;
     vga_refresh();
 }
