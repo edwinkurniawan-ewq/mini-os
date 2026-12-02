@@ -4,5 +4,6 @@ build/
 *.o
 *.bin
 *.exe
+disk.img
 *..txt
 requirement.txt

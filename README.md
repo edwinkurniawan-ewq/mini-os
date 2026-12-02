@@ -11,40 +11,36 @@ Seluruh kode sumber dipisahkan ke dalam direktori spesifik sesuai subsistem arsi
 ```text
 mini-os/
 ├── boot/
-│   ├── boot.asm             # Entry point Multiboot bootloader & inisialisasi stack 16 KB
-│   └── linker.ld            # Linker script untuk tata letak segmen memori kernel (.text, .data, .bss)
-├── build/                   # Direktori output hasil kompilasi (diabaikan oleh Git)
-├── cli/
-│   └── cli.c                # Antarmuka Command Line Interface (User Mode & Kernel Mode)
+│   ├── boot.asm             # Entry point Multiboot & stack kernel
+│   ├── flush.asm            # gdt_flush / idt_flush (register GDTR & IDTR)
+│   ├── isr.asm              # 256 stub interupsi + tabel alamat handler
+│   └── linker.ld            # Tata letak segmen memori kernel
+├── build/                   # Output kompilasi (diabaikan Git)
 ├── drivers/
-│   ├── keyboard.c           # Driver PS/2 Keyboard (polling) & IntelliMouse (scroll wheel)
-│   ├── timer.c              # Driver Programmable Interval Timer (PIT) & penghitung tick preemptive
-│   └── vga.c                # Driver VGA Text Mode (0xB8000), scrollback buffer 200 baris, & overlay UI
-├── finance/
-│   └── finance.c            # Sub-shell Catatan Keuangan Pribadi (WOWIT Kas, CRUD) terintegrasi VFS & ACL
+│   ├── keyboard.c           # Driver keyboard PS/2 (polling) + scroll mouse
+│   ├── timer.c              # Driver PIT 100 Hz + tick scheduler
+│   ├── vga.c                # Driver VGA teks, warna, kotak, dan helper pesan
+│   └── ata.c                # (Fase 6) Driver ATA PIO untuk penyimpanan permanen
 ├── kernel/
-│   ├── include/             # Seluruh file header (.h) untuk antarmuka antar-modul kernel
-│   ├── main.c               # Fungsi utama inisialisasi seluruh subsistem kernel (_kernel_main)
-│   ├── rr.c                 # Mesin simulasi penjadwalan Round Robin dinamis
-│   └── stubs.c              # Implementasi GDT, IDT, dan remapping PIC 8259 untuk interupsi hardware
-├── logbook/
-│   └── logbook.c            # Modul pencatatan aktivitas transaksi keuangan
-├── memory/
-│   └── memory.c             # Manajemen heap dinamis 64 KB (kmalloc/kfree, first-fit, splitting, coalescing)
-├── process/
-│   ├── switch.asm           # Rutin Assembly untuk low-level context switching antar-thread
-│   ├── task.c               # Manajemen Thread Control Block (TCB) & algoritma Round Robin scheduler
-│   └── thread.c             # Demonstrasi siklus hidup thread (NEW, READY, RUNNING, WAITING, TERMINATED)
-├── protection/
-│   └── protect.c            # Kontrol hak akses berbasis mode (USER/KERNEL), critical section, & audit log
-├── sync/
-│   └── sync.c               # Primitif sinkronisasi atomik (Mutex, Counting Semaphore) & deteksi Deadlock
+│   ├── include/             # Seluruh header antarmuka kernel
+│   ├── main.c               # Inisialisasi seluruh subsistem
+│   ├── gdt.c                # Global Descriptor Table
+│   ├── idt.c                # IDT, remap PIC, dispatch IRQ
+│   ├── sched/               # task.c, thread.c, rr.c, switch.asm
+│   ├── sync/                # sync.c (mutex, semaphore, deadlock)
+│   ├── mem/                 # memory.c (heap dinamis)
+│   ├── fs/                  # vfs.c (RAMDisk)
+│   └── security/            # protect.c (mode & izin akses)
+├── apps/kas/
+│   ├── finance.c            # Aplikasi Catatan Keuangan (WOWIT Kas)
+│   └── logbook.c            # Buku log aktivitas keuangan
+├── ui/
+│   ├── menu.c               # Menu utama 1/2/3 dan menu mode
+│   └── cli.c                # Input, splash, dan loop antarmuka
 ├── tests/
-│   └── tests.c              # Kumpulan test harness untuk verifikasi seluruh subsistem OS
-├── vfs/
-│   └── vfs.c                # Virtual File System berbasis RAMDisk (8 file x 8 KB)
-├── .gitignore               # Konfigurasi pengecualian file build dari repositori Git
-└── Makefile                 # Otomatisasi kompilasi GCC, NASM, linking, dan eksekusi QEMU
+│   └── tests.c              # Test harness seluruh subsistem
+├── .gitignore
+└── Makefile                 # wildcard source, build, disk, run
 ```
 
 ---

@@ -16,31 +16,17 @@ LDFLAGS = -m i386pe --image-base 0x100000 -T boot/linker.ld
 TARGET_PE  = $(BUILD)/kernel.exe
 TARGET_ELF = $(BUILD)/kernel.bin
 
-ASM_SOURCES = boot/boot.asm \
-              boot/flush.asm \
-              boot/isr.asm \
-              process/switch.asm
+# wildcard: semua file sumber ikut otomatis, jadi tidak ada yang lupa didaftarkan.
+ASM_SOURCES = $(wildcard boot/*.asm) \
+              $(wildcard kernel/sched/*.asm)
 
-C_SOURCES   = drivers/vga.c \
-              drivers/keyboard.c \
-              drivers/timer.c \
-              kernel/main.c \
-              kernel/stubs.c \
-              kernel/gdt.c \
-              kernel/idt.c \
-              kernel/rr.c \
-              kernel/monitor.c \
-              cli/cli.c \
-              finance/finance.c \
-              logbook/logbook.c \
-              memory/memory.c \
-              vfs/vfs.c \
-              process/task.c \
-              process/thread.c \
-              sync/sync.c \
-              protection/protect.c \
-              tests/tests.c
-              
+C_SOURCES   = $(wildcard drivers/*.c) \
+              $(wildcard kernel/*.c) \
+              $(wildcard kernel/*/*.c) \
+              $(wildcard apps/*/*.c) \
+              $(wildcard ui/*.c) \
+              $(wildcard tests/*.c)
+
 OBJS = $(addprefix $(BUILD)/,$(ASM_SOURCES:.asm=.o) $(C_SOURCES:.c=.o))
 DEPS = $(OBJS:.o=.d)
 
