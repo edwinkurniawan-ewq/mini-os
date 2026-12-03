@@ -1,8 +1,6 @@
 #include <stdint.h>
 #include "io.h"
 #include "vga.h"
-#include "protect.h"
-#include "monitor.h"
 #include "timer.h"
 
 static const char normal[128] = {
@@ -19,8 +17,13 @@ static const char shifted[128] = {
 };
 
 static int shift = 0;
-static int tab_held = 0;   /* debounce: hindari toggle berulang saat TAB ditahan */
-static int esc_held = 0;
+static void (*wait_hook)(void) = 0;
+static uint32_t hook_last_tick = 0;
+
+void keyboard_set_wait_hook(void (*hook)(void)) {
+    wait_hook = hook;
+    hook_last_tick = timer_get_ticks();
+}
 
 /* Helper komunikasi PS/2 Controller */
 static void ps2_wait_write(void) {
@@ -77,10 +80,17 @@ char keyboard_getchar(void) {
          * thread berubah. Tidak ada hlt/waiting pasif di sini.
          */
         timer_poll_ticks();
-        monitor_poll();
 
         uint8_t status = inb(0x64);
-        if (!(status & 1)) continue; /* Tunggu sampai ada data di buffer */
+        if (!(status & 1)) {
+            /* Saat menganggur, beri kesempatan dashboard memperbarui state. */
+            uint32_t now = timer_get_ticks();
+            if (wait_hook && (uint32_t)(now - hook_last_tick) >= 10) {
+                hook_last_tick = now;
+                wait_hook();
+            }
+            continue; /* Tunggu sampai ada data di buffer */
+        }
 
         uint8_t data = inb(0x60);
 
@@ -127,30 +137,7 @@ char keyboard_getchar(void) {
         if (data == 0x2A || data == 0x36) { shift = 1; continue; }
         if (data == 0xAA || data == 0xB6) { shift = 0; continue; }
 
-        /* Release TAB/ESC dipakai untuk debounce sebelum key release umum. */
-        if (data == 0x8F) { tab_held = 0; continue; }
-        if (data == 0x81) { esc_held = 0; continue; }
         if (data & 0x80) continue;    /* Key release */
-
-        /* TAB (0x0F): buka/tutup monitor HANYA di Kernel Mode.
-         * Hanya bereaksi sekali per tekan (key repeat diabaikan). */
-        if (data == 0x0F) {
-            if (!tab_held) {
-                tab_held = 1;
-                if (protect_get_mode() == MODE_KERNEL) monitor_toggle();
-            }
-            continue;
-        }
-
-        /* ESC (0x01): tutup monitor bila sedang tampil. */
-        if (data == 0x01) {
-            if (!esc_held && monitor_is_open()) monitor_close();
-            esc_held = 1;
-            continue;
-        }
-
-        /* Saat monitor tampil, abaikan tombol lain sampai TAB/ESC ditekan. */
-        if (monitor_is_open()) continue;
 
         char c = shift ? shifted[data] : normal[data];
         if (c) return c;

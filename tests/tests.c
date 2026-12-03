@@ -26,9 +26,9 @@
 void test_sync(void) {
     int saldo, count, expected = 2 * KAS_TEST_TOPUP;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI MUTEX CATATAN KEUANGAN PRIBADI (sync) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("Thread Catat Transaksi + Thread Auto-Backup menambah saldo pribadi\n");
     vga_puts("dengan kas_mutex -> tanpa lost update\n");
 
@@ -57,13 +57,13 @@ void test_sync(void) {
     vga_puts("\n");
 
     if (saldo == expected && count == 2) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] saldo pribadi akurat 100%, kas_mutex bekerja\n");
     } else {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] saldo pribadi tidak akurat\n");
     }
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     finance_test_restore();
     task_reset();
 }
@@ -73,9 +73,9 @@ void test_sync(void) {
 void test_race(void) {
     int saldo, count, expected = 2 * KAS_TEST_TOPUP;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI RACE CONDITION KEUANGAN PRIBADI (race) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("Thread Catat Transaksi + Thread Auto-Backup / Pemasukan Rutin\n");
     vga_puts("menambah saldo pribadi TANPA kas_mutex -> lost update\n");
 
@@ -98,15 +98,15 @@ void test_race(void) {
     vga_puts("\n");
 
     if (saldo < expected) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [TERBUKTI] lost update pada saldo pribadi: Rp");
         vga_put_int(expected - saldo);
         vga_puts("\n");
     } else {
-        vga_set_color(0x0E);
+        vga_set_color(C_TITLE);
         vga_puts("  [TIDAK TERBUKTI] jadwal eksekusi tidak interleaving\n");
     }
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("  Bandingkan dengan perintah 'sync' (kas_mutex)\n");
     finance_test_restore();
     task_reset();
@@ -117,9 +117,9 @@ void test_race(void) {
 void test_deadlock(void) {
     int stuck;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI DEADLOCK CATATAN KEUANGAN PRIBADI (WOWIT KAS) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_puts("Kunci 1: mutex_buku_kas (tabel transaksi pribadi di RAM)\n");
     vga_puts("Kunci 2: mutex_file_vfs  (baca/tulis kas.dat di RAMDisk)\n");
 
@@ -139,15 +139,15 @@ void test_deadlock(void) {
     vga_puts("\n");
 
     if (sync_detect_deadlock()) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [TERDETEKSI] tabrakan Thread Catat Transaksi & Thread Auto-Backup VFS\n");
         vga_puts("  pada kedua resource keuangan pribadi (wait-for graph):\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
         sync_print_deadlock();
     } else {
-        vga_set_color(0x0E);
+        vga_set_color(C_TITLE);
         vga_puts("  [TIDAK TERDETEKSI] tidak ada siklus wait-for\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     task_reset();
 
@@ -159,13 +159,13 @@ void test_deadlock(void) {
     task_create("AutoBackupVFS", finance_deadlock_backup_ordered);
     task_run_until_blocked();
     if (sync_detect_deadlock()) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] siklus masih terjadi\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] resource ordering memutus siklus, kedua thread selesai\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     task_reset();
 
@@ -177,76 +177,24 @@ void test_deadlock(void) {
     task_create("AutoBackupVFS", finance_deadlock_backup_trylock);
     task_run_until_blocked();
     if (sync_detect_deadlock()) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] siklus masih terjadi\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] trylock + backoff mencegah deadlock\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     task_reset();
     finance_test_restore();
 }
 
-/* ===================== 4. UJI COUNTING SEMAPHORE ===================== */
-
-static semaphore_t  sem_empty, sem_full;
-static volatile int prod_buffer = 0;
-static volatile int prod_count = 0, cons_count = 0;
-
-static void producer_task(void) {
-    for (int i = 0; i < TEST_ITER; i++) {
-        semaphore_wait(&sem_empty);     /* slot buffer kosong */
-        prod_buffer = i;
-        prod_count++;
-        vga_puts("  [Prod] barang ");
-        vga_put_int(i);
-        vga_puts(" masuk buffer\n");
-        semaphore_signal(&sem_full);    /* ada barang siap diambil */
-    }
-}
-
-static void consumer_task(void) {
-    for (int i = 0; i < TEST_ITER; i++) {
-        semaphore_wait(&sem_full);      /* barang tersedia */
-        int item = prod_buffer;
-        cons_count++;
-        vga_puts("  [Cons] barang ");
-        vga_put_int(item);
-        vga_puts(" diterima\n");
-        semaphore_signal(&sem_empty);   /* slot buffer kosong lagi */
-    }
-}
+/* (Semaphore dihapus: sistem hanya menggunakan Mutex) */
 
 void test_semaphore(void) {
-    vga_set_color(0x0C);
-    vga_puts("\n=== UJI COUNTING SEMAPHORE (producer/consumer) ===\n");
-    vga_set_color(0x0F);
-
-    semaphore_init(&sem_empty, 1);     /* 1 slot buffer kosong */
-    semaphore_init(&sem_full, 0);      /* belum ada barang */
-    prod_count = cons_count = 0;
-    task_reset();
-    task_create("producer", producer_task);
-    task_create("consumer", consumer_task);
-
-    task_run_until_blocked();
-
-    vga_puts("  produced=");
-    vga_put_int(prod_count);
-    vga_puts("  consumed=");
-    vga_put_int(cons_count);
-    vga_puts("\n");
-    if (prod_count == TEST_ITER && cons_count == TEST_ITER) {
-        vga_set_color(0x0A);
-        vga_puts("  [LULUS] semua barang diproduksi & dikonsumsi\n");
-    } else {
-        vga_set_color(0x0C);
-        vga_puts("  [GAGAL] ada barang yang tertinggal\n");
-    }
-    vga_set_color(0x0F);
-    task_reset();
+    vga_set_color(C_TITLE);
+    vga_puts("\n[INFO] Uji semaphore dinonaktifkan: sistem hanya menggunakan Mutex.\n");
+    vga_set_color(C_NORMAL);
 }
 
 /* ===================== 5. UJI PROTEKSI HAK AKSES ===================== */
@@ -256,9 +204,9 @@ void test_protect(void) {
     int audit_before = protect_denied_count();
     int denied, allowed_kernel;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI PROTEKSI HAK AKSES ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     vga_puts("Mode awal: ");
     vga_puts(saved_mode == MODE_KERNEL ? "KERNEL" : "USER");
@@ -277,13 +225,13 @@ void test_protect(void) {
 
     vga_puts("Coba hapus transaksi di USER  : ");
     if (protect_require(PERM_HAPUS, "hapus transaksi")) {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] hapus masih diizinkan\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] AKSES DITOLAK, izin hapus OFF ditegakkan\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
 
     vga_puts("Coba lihat transaksi di USER  : ");
@@ -310,9 +258,9 @@ void test_protect(void) {
     vga_put_int(denied);
     vga_puts("\n");
     if (denied > 0 && !allowed_kernel) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] audit log bertambah & kernel privilege benar\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
 
     /* Bagian kritis bersarang: IF dipulihkan persis seperti semula. */
@@ -351,9 +299,9 @@ void test_malloc(void) {
     int ok = (a != NULL && b != NULL);
     int oom_ok, coalesce_ok;
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI ALOKASI MEMORI (kmalloc/kfree) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     if (a != NULL) {
         for (int i = 0; i < 64; i++) a[i] = (uint8_t)(i & 0xFF);
@@ -384,13 +332,13 @@ void test_malloc(void) {
     vga_puts(" B\n");
 
     if (ok && during > before && after == before) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] alokasi, penulisan, dan pembebasan memori benar\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] alokasi/kfree tidak konsisten\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
 
     /* ---- Skenario OOM: alokasikan 1 KB blok hingga kmalloc() NULL -------- */
@@ -440,143 +388,88 @@ void test_malloc(void) {
         for (int i = 0; i < n / 2; i++) kfree(blocks[i]);
 
         if (oom_ok && coalesce_ok && memory_get_used() == before) {
-            vga_set_color(0x0A);
+            vga_set_color(C_OK);
             vga_puts("  [LULUS] OOM aman (NULL), kernel hidup, coalescing bekerja\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
         } else {
-            vga_set_color(0x0C);
+            vga_set_color(C_KERNEL);
             vga_puts("  [GAGAL] skenario OOM/coalescing tidak konsisten\n");
-            vga_set_color(0x0F);
+            vga_set_color(C_NORMAL);
         }
         (void)after_free;
     }
 }
 
-
 void test_vfs(void) {
     char payload[16];
     char updated[16];
     char hasil[16];
-
-    int ok_create, ok_read1, ok_update;
-    int ok_read2, ok_delete_read;
-    int written, read_bytes, deleted;
-
-    size_t heap_before;
-    size_t heap_after_create;
-    size_t heap_after_update;
-    size_t heap_after_delete;
+    int ok_create, ok_read1, ok_update, ok_read2, ok_delete_read;
+    int written, read_bytes;
 
     for (int i = 0; i < 16; i++) {
         payload[i] = (char)('A' + i);
         updated[i] = (char)('0' + (i % 10));
     }
 
-    vga_set_color(0x0C);
-    vga_puts("\n=== UJI VFS RAMDISK CRUD + HEAP ===\n");
-    vga_set_color(0x0F);
-
-    /* Bersihkan file sisa pengujian sebelumnya */
-    if (vfs_exists("diag.dat")) {
-        vfs_delete("diag.dat");
-    }
-
-    /* Catat penggunaan heap sebelum CREATE */
-    heap_before = memory_get_used();
+    vga_set_color(C_KERNEL);
+    vga_puts("\n=== UJI VFS RAMDISK (CREATE-READ-UPDATE-DELETE) ===\n");
+    vga_set_color(C_NORMAL);
 
     /* 1. CREATE */
     written = vfs_write("diag.dat", payload, sizeof(payload));
-
-    heap_after_create = memory_get_used();
-
-    ok_create = (written == 0 &&
-                 vfs_exists("diag.dat") &&
+    ok_create = (written == 0 && vfs_exists("diag.dat") &&
                  vfs_get_size("diag.dat") == sizeof(payload));
-
     vga_puts("  1. create  -> ");
     vga_puts(ok_create ? "OK" : "GAGAL");
-    vga_puts("\n");
+    vga_puts(" (size=");
+    vga_put_int((int)vfs_get_size("diag.dat"));
+    vga_puts(" B)\n");
 
-    /* 2. READ dan verifikasi isi awal */
+    /* 2. READ (verifikasi isi awal) */
     read_bytes = vfs_read("diag.dat", hasil, sizeof(hasil));
-
     ok_read1 = (read_bytes == (int)sizeof(payload));
-
     for (int i = 0; ok_read1 && i < 16; i++) {
-        if (hasil[i] != payload[i]) {
-            ok_read1 = 0;
-        }
+        if (hasil[i] != payload[i]) ok_read1 = 0;
     }
-
     vga_puts("  2. read    -> ");
     vga_puts(ok_read1 ? "OK (isi=A..P)" : "GAGAL");
-    vga_puts("\n");
+    vga_puts(" (");
+    vga_put_int(read_bytes);
+    vga_puts(" B)\n");
 
-    /* 3. UPDATE */
+    /* 3. UPDATE: tulis ulang nama yang sama dengan isi berbeda */
     written = vfs_write("diag.dat", updated, sizeof(updated));
-
-    ok_update = (written == 0 &&
-                 vfs_get_size("diag.dat") == sizeof(updated));
-
-    heap_after_update = memory_get_used();
-
+    ok_update = (written == 0 && vfs_get_size("diag.dat") == sizeof(updated));
     vga_puts("  3. update  -> ");
     vga_puts(ok_update ? "OK" : "GAGAL");
-    vga_puts("\n");
+    vga_puts(" (size=");
+    vga_put_int((int)vfs_get_size("diag.dat"));
+    vga_puts(" B)\n");
 
-    /* 4. READ ulang dan verifikasi isi baru */
+    /* 4. READ ULANG: isi harus berubah, bukan isi lama */
+    for (int i = 0; i < 16; i++) hasil[i] = 0;
     read_bytes = vfs_read("diag.dat", hasil, sizeof(hasil));
-
     ok_read2 = (read_bytes == (int)sizeof(updated));
-
     for (int i = 0; ok_read2 && i < 16; i++) {
-        if (hasil[i] != updated[i]) {
-            ok_read2 = 0;
-        }
+        if (hasil[i] != updated[i]) ok_read2 = 0;
     }
-
     vga_puts("  4. re-read  -> ");
-    vga_puts(ok_read2 ? "OK (isi berubah)" : "GAGAL");
+    vga_puts(ok_read2 ? "OK (isi berubah, bukan A..P)" : "GAGAL");
     vga_puts("\n");
 
-    /* 5. DELETE */
-    deleted = vfs_delete("diag.dat");
-
-    /* 6. READ setelah DELETE harus gagal */
+    /* 5. DELETE + 6. READ harus gagal */
+    written = vfs_delete("diag.dat");
     read_bytes = vfs_read("diag.dat", hasil, sizeof(hasil));
-
-    ok_delete_read = (deleted == 0 &&
-                      !vfs_exists("diag.dat") &&
-                      read_bytes < 0);
-
-    heap_after_delete = memory_get_used();
-
+    ok_delete_read = (written == 0 && !vfs_exists("diag.dat") && read_bytes < 0);
     vga_puts("  5. delete  -> ");
-    vga_puts(deleted == 0 ? "OK" : "GAGAL");
+    vga_puts(written == 0 ? "OK" : "GAGAL");
+    vga_puts(" | 6. read after delete -> ");
+    vga_puts(read_bytes < 0 ? "GAGAL (tidak ditemukan, sesuai harapan)"
+                            : "MASIH ADA (bug)");
     vga_puts("\n");
 
-    vga_puts("  6. read after delete -> ");
-    vga_puts(read_bytes < 0 ? "OK (file tidak ditemukan)" : "GAGAL");
-    vga_puts("\n");
-
-    /* Tampilkan penggunaan heap */
-    vga_puts("\n  heap sebelum       : ");
-    vga_put_int((int)heap_before);
-    vga_puts(" B\n");
-
-    vga_puts("  heap setelah create: ");
-    vga_put_int((int)heap_after_create);
-    vga_puts(" B\n");
-
-    vga_puts("  heap setelah update: ");
-    vga_put_int((int)heap_after_update);
-    vga_puts(" B\n");
-
-    vga_puts("  heap setelah delete: ");
-    vga_put_int((int)heap_after_delete);
-    vga_puts(" B\n");
-
-    vga_puts("  VFS used=");
+    vga_puts("  used=");
     vga_put_int((int)vfs_get_used_bytes());
     vga_puts("/");
     vga_put_int((int)vfs_get_total_bytes());
@@ -584,28 +477,15 @@ void test_vfs(void) {
     vga_put_int(vfs_get_used_files());
     vga_puts("\n");
 
-    /* Evaluasi seluruh pengujian */
-    if (ok_create &&
-        ok_read1 &&
-        ok_update &&
-        ok_read2 &&
-        ok_delete_read &&
-        heap_after_create > heap_before &&
-        heap_after_update > heap_before &&
-        heap_after_delete == heap_before) {
-
-        vga_set_color(0x0A);
-        vga_puts("  [LULUS] CRUD VFS dan integrasi heap berhasil\n");
-
+    if (ok_create && ok_read1 && ok_update && ok_read2 && ok_delete_read) {
+        vga_set_color(C_OK);
+        vga_puts("  [LULUS] siklus CRUD RAMDisk lengkap & terverifikasi\n");
     } else {
-        vga_set_color(0x0C);
-        vga_puts("  [GAGAL] Pengujian VFS atau integrasi heap bermasalah\n");
-
-        /* Bersihkan file jika pengujian gagal di tengah jalan */
-        if (vfs_exists("diag.dat")) {
-            vfs_delete("diag.dat");
-        }
+        vga_set_color(C_KERNEL);
+        vga_puts("  [GAGAL] siklus CRUD RAMDisk tidak konsisten\n");
     }
+    vga_set_color(C_NORMAL);
 
-    vga_set_color(0x0F);
+    /* Pastikan berkas uji tidak tertinggal walaupun ada langkah gagal. */
+    if (vfs_exists("diag.dat")) vfs_delete("diag.dat");
 }

@@ -104,7 +104,7 @@ void irq_dispatch(registers_t *regs) {
     }
 
     /* CPU exception: tampilkan informasi minimal lalu hentikan kernel. */
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n[EXCEPTION] Interrupt: ");
     vga_put_int((int)regs->int_no);
     vga_puts(" Error: ");
@@ -112,7 +112,7 @@ void irq_dispatch(registers_t *regs) {
     vga_puts(" EIP: ");
     vga_put_int((int)regs->eip);
     vga_puts("\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     __asm__ volatile ("cli");
     for (;;) {

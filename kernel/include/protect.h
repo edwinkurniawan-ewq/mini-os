@@ -21,6 +21,7 @@ void protect_set_mode(os_mode_t mode);
 
 /* Mengembalikan 1 jika diizinkan, 0 jika ditolak */
 int protect_check_perm(perm_type_t perm);
+int protect_get_perm(perm_type_t perm);
 
 /* Cek izin + catat penolakan ke audit log; 1 = boleh, 0 = ditolak */
 int  protect_require(perm_type_t perm, const char *action);

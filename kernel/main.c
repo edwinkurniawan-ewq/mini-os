@@ -4,10 +4,10 @@
 #include "protect.h"
 #include "logbook.h"
 #include "vfs.h"
+#include "ata.h"
 #include "task.h"
 #include "thread.h"
 #include "rr.h"
-#include "monitor.h"
 #include "memory.h"
 #include "timer.h"
 #include "keyboard.h"
@@ -15,7 +15,7 @@
 #include "idt.h"
 
 void kernel_main(void) {
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     vga_clear();
 
     /* GDT -> IDT/PIC dipasang lebih dulu, tetapi interupsi baru dinyalakan
@@ -32,10 +32,10 @@ void kernel_main(void) {
     sync_init();
     protect_init();
     vfs_init();
+    ata_init();                 /* deteksi disk permanen (opsional) */
     logbook_init();
     finance_init();
     rr_init();
-    monitor_init();
 
     cli_init();
 

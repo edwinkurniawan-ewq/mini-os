@@ -103,9 +103,9 @@ void task_print_trace(void) {
     int start = sched_trace_pos <= TRACE_LEN ? 0 : sched_trace_pos % TRACE_LEN;
     irq_restore(flags);
 
-    vga_set_color(0x0E);
+    vga_set_color(C_TITLE);
     vga_puts("Jejak context switch (T0=kernel, T1/T2=worker):\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     for (int i = 0; i < n; i++) {
         vga_puts("T");
         vga_put_int((int)sched_trace[(start + i) % TRACE_LEN]);
@@ -313,10 +313,10 @@ tcb_t *task_get(int id) {
 }
 
 void task_print_all(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("ID  NAME             STATE\n");
     vga_puts("--- ---------------- ----\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
     for (int i = 0; i < task_count; i++) {
         tcb_t *t = &task_table[i];
         vga_put_int(t->id);
@@ -338,10 +338,21 @@ void task_print_all(void) {
 }
 
 /* =========================================================================
- * REGISTRY THREAD (dipakai perintah 'threads')
+ * ACTIVITY LOG + SNAPSHOT THREAD
+ * Mencatat setiap aktivitas thread agar terlihat di daftar thread.
  * ========================================================================= */
 
 #define MAX_REG_THREADS 32
+#define MAX_ACTIVITIES  24
+
+typedef struct {
+    uint32_t tick;
+    int      task_id;
+    char     name[16];
+    char     action[24];
+    uint32_t mem_used;
+    uint32_t mem_free;
+} activity_t;
 
 typedef struct {
     int  t_num;
@@ -353,6 +364,21 @@ typedef struct {
 static reg_thread_item_t reg_list[MAX_REG_THREADS];
 static int reg_count = 0;
 static int next_thread_id = 1;
+static activity_t activities[MAX_ACTIVITIES];
+static int activity_count = 0;
+static int activity_head = 0;
+
+void task_record_activity(const char *name, const char *action) {
+    activity_t *a = &activities[activity_head % MAX_ACTIVITIES];
+    a->tick = timer_get_ticks();
+    a->task_id = task_current_id();
+    k_strcpy(a->name, name ? name : "?", (int)sizeof(a->name));
+    k_strcpy(a->action, action ? action : "-", (int)sizeof(a->action));
+    a->mem_used = (uint32_t)memory_get_used();
+    a->mem_free = (uint32_t)memory_get_free();
+    activity_head++;
+    if (activity_count < MAX_ACTIVITIES) activity_count++;
+}
 
 static int reg_add(const char *name, int tcb_id) {
     if (reg_count >= MAX_REG_THREADS) return -1;
@@ -362,6 +388,7 @@ static int reg_add(const char *name, int tcb_id) {
     item->tcb_id = tcb_id;
     k_strcpy(item->name, name, (int)sizeof(item->name));
     k_strcpy(item->status, "NEW", (int)sizeof(item->status));
+    task_record_activity(name, "dibuat");
     return id;
 }
 
@@ -374,6 +401,7 @@ void task_register_logger_stop(int t_num) {
         if (reg_list[i].t_num == t_num) {
             k_strcpy(reg_list[i].status, "TERMINATED",
                      (int)sizeof(reg_list[i].status));
+            task_record_activity(reg_list[i].name, "dihentikan");
             break;
         }
     }
@@ -390,30 +418,89 @@ static const char *state_label(task_state_t st) {
     }
 }
 
-void task_print_threads(void) {
-    vga_set_color(0x0C);
-    vga_puts("ID   NAMA     STATUS\n");
-    vga_set_color(0x0F);
+static void print_pad(const char *text, int width) {
+    int len = 0;
+    while (text[len]) len++;
+    vga_puts(text);
+    for (int i = len; i < width; i++) vga_putc(' ');
+}
 
-    if (reg_count == 0) {
-        vga_puts("(Belum ada thread yang dijalankan)\n");
-        return;
+static void print_pad_int(int value, int width) {
+    char buf[16];
+    int n = 0;
+    int v = value;
+    if (v == 0) { buf[n++] = '0'; }
+    else {
+        char tmp[16]; int t = 0;
+        if (v < 0) { v = -v; }
+        while (v > 0) { tmp[t++] = (char)('0' + (v % 10)); v /= 10; }
+        while (t > 0) buf[n++] = tmp[--t];
+    }
+    buf[n] = '\0';
+    print_pad(buf, width);
+}
+
+void task_print_threads(void) {
+    int total = task_total();
+    uint32_t now = timer_get_ticks();
+    uint32_t used = (uint32_t)memory_get_used();
+    uint32_t freeb = (uint32_t)memory_get_free();
+
+    vga_set_color(C_TITLE);
+    vga_puts("\n=== DAFTAR THREAD & AKTIVITAS ===\n");
+    vga_set_color(C_DIM);
+    vga_puts("Waktu realtime: ");
+    vga_put_int((int)(now / 100));
+    vga_puts(".");
+    vga_put_int((int)((now / 10) % 10));
+    vga_puts("s | Memori: pakai ");
+    vga_put_int((int)(used / 1024));
+    vga_puts(" KB | sisa ");
+    vga_put_int((int)(freeb / 1024));
+    vga_puts(" KB\n");
+    vga_set_color(C_TITLE);
+    vga_puts("ID  NAMA             STATUS      WAKTU(s)  MEM(KB)  SISA(KB)\n");
+    vga_puts("--  ---------------  ----------  --------  -------  --------\n");
+    vga_set_color(C_NORMAL);
+
+    for (int i = 0; i < total; i++) {
+        tcb_t *t = task_get(i);
+        if (!t) continue;
+        uint32_t elapsed = (now - t->start_tick) / 100;
+        uint32_t memk = STACK_SIZE / 1024; /* footprint stack TCB */
+
+        print_pad_int(t->id, 4);
+        print_pad(t->name[0] ? t->name : "(anon)", 17);
+        print_pad(state_label(t->state), 12);
+        print_pad_int((int)elapsed, 10);
+        print_pad_int((int)memk, 9);
+        print_pad_int((int)(freeb / 1024), 8);
+        vga_putc('\n');
     }
 
-    for (int i = 0; i < reg_count; i++) {
-        const char *status = reg_list[i].status;
-        tcb_t *t = task_get(reg_list[i].tcb_id);
-        if (t) status = state_label(t->state);
-
-        vga_puts("T");
-        vga_put_int(reg_list[i].t_num);
-        vga_puts("   ");
-        vga_puts(reg_list[i].name);
-        int n_len = 0;
-        while (reg_list[i].name[n_len]) n_len++;
-        for (int p = n_len; p < 9; p++) vga_puts(" ");
-        vga_puts(status);
-        vga_puts("\n");
+    vga_set_color(C_TITLE);
+    vga_puts("\nAktivitas thread terbaru:\n");
+    vga_set_color(C_NORMAL);
+    if (activity_count == 0) {
+        vga_puts("  (belum ada aktivitas tercatat)\n");
+    } else {
+        int start = activity_head - activity_count;
+        for (int i = 0; i < activity_count; i++) {
+            activity_t *a = &activities[(start + i + MAX_ACTIVITIES * 10) % MAX_ACTIVITIES];
+            vga_puts("  [");
+            vga_put_int((int)(a->tick / 100));
+            vga_puts("s] T");
+            vga_put_int(a->task_id);
+            vga_puts(" ");
+            vga_puts(a->name);
+            vga_puts(": ");
+            vga_puts(a->action);
+            vga_puts(" | mem ");
+            vga_put_int((int)(a->mem_used / 1024));
+            vga_puts("K sisa ");
+            vga_put_int((int)(a->mem_free / 1024));
+            vga_puts("K\n");
+        }
     }
 }
 
@@ -423,32 +510,52 @@ void task_print_threads(void) {
 
 static volatile uint32_t preempt_count_a = 0;
 static volatile uint32_t preempt_count_b = 0;
+static volatile uint32_t preempt_ticks_a = 0;
+static volatile uint32_t preempt_ticks_b = 0;
+static volatile uint32_t preempt_target_ticks = 6;
 
-/* Loop sengaja dibuat cukup panjang agar beberapa quantum habis dan
- * preemption oleh IRQ0 benar-benar teramati (bukan sekadar task_exit). */
-#define PREEMPT_WORK 2000000u
-
-static void preempt_worker_a(void) {
-    for (volatile uint32_t i = 0; i < PREEMPT_WORK; i++) {
-        preempt_count_a++;
+static void preempt_worker_step(char ch, uint8_t color,
+                                volatile uint32_t *iter_count,
+                                volatile uint32_t *tick_count) {
+    uint32_t last_tick = timer_get_ticks() - 1u;
+    while (*tick_count < preempt_target_ticks) {
+        (*iter_count)++;
+        uint32_t now = timer_get_ticks();
+        if (now != last_tick) {
+            last_tick = now;
+            uint32_t flags = irq_save_disable();
+            vga_set_color(color);
+            vga_putc(ch);
+            vga_set_color(C_NORMAL);
+            irq_restore(flags);
+            (*tick_count)++;
+        }
     }
     task_exit();
+}
+
+static void preempt_worker_a(void) {
+    preempt_worker_step('A', 0x0B, &preempt_count_a, &preempt_ticks_a);
 }
 
 static void preempt_worker_b(void) {
-    for (volatile uint32_t i = 0; i < PREEMPT_WORK; i++) {
-        preempt_count_b++;
-    }
-    task_exit();
+    preempt_worker_step('B', C_TITLE, &preempt_count_b, &preempt_ticks_b);
 }
 
 void task_preempt_demo(void) {
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("\n=== UJI PREEMPTION TIMER IRQ0 (tanpa task_yield) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
+
+    uint32_t q = rr_get_quantum();
+    preempt_target_ticks = q * 2u;
+    if (preempt_target_ticks < 6u) preempt_target_ticks = 6u;
+    if (preempt_target_ticks > 30u) preempt_target_ticks = 30u;
 
     preempt_count_a = 0;
     preempt_count_b = 0;
+    preempt_ticks_a = 0;
+    preempt_ticks_b = 0;
     task_reset();
     task_clear_trace();
 
@@ -459,10 +566,14 @@ void task_preempt_demo(void) {
     vga_puts(" B=T");
     vga_put_int(b);
     vga_puts(" | quantum=");
-    vga_put_int((int)rr_get_quantum());
+    vga_put_int((int)q);
     vga_puts(" tick\n");
 
+    vga_puts("Output A/B (1 huruf/tick): ");
+    timer_reset_slice();
     task_run_until_blocked();
+    vga_set_color(C_NORMAL);
+    vga_putc('\n');
 
     vga_puts("  iterasi A=");
     vga_put_int((int)preempt_count_a);
@@ -474,13 +585,13 @@ void task_preempt_demo(void) {
     tcb_t *tb = task_get(b);
     if (ta && tb && preempt_count_a > 0 && preempt_count_b > 0 &&
         ta->state == TASK_TERMINATED && tb->state == TASK_TERMINATED) {
-        vga_set_color(0x0A);
+        vga_set_color(C_OK);
         vga_puts("  [LULUS] IRQ0 memotong kedua thread bergantian (preemptive)\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     } else {
-        vga_set_color(0x0C);
+        vga_set_color(C_KERNEL);
         vga_puts("  [GAGAL] preemption tidak teramati\n");
-        vga_set_color(0x0F);
+        vga_set_color(C_NORMAL);
     }
     task_print_trace();
     vga_puts("  total context switch: ");
@@ -523,7 +634,7 @@ static void laporan_data_task(void) {
         lap_saldo = s;
     }
 
-    /* Beri kesempatan Monitor mengambil mutex, lalu blokir nyata. */
+    /* Beri kesempatan Pengawas mengambil mutex, lalu blokir nyata. */
     task_yield();
     lap_print_state(id, "menunggu mutex laporan");
     mutex_lock(&lap_mutex);
@@ -534,14 +645,14 @@ static void laporan_data_task(void) {
     task_exit();
 }
 
-static void laporan_monitor_task(void) {
+static void laporan_pengawas_task(void) {
     int id = task_current_id();
 
-    lap_print_state(id, "mulai monitor");
+    lap_print_state(id, "mulai pengawas");
     mutex_lock(&lap_mutex);
     lap_print_state(id, "memegang mutex (cek 1 & 2)");
-    vga_set_color(0x0F);
-    vga_puts("[Monitor] transaksi ");
+    vga_set_color(C_NORMAL);
+    vga_puts("[Pengawas] transaksi ");
     vga_put_int(lap_count);
     vga_puts(" | saldo Rp");
     vga_put_int(lap_saldo);
@@ -561,21 +672,23 @@ void task_run_laporan(void) {
     lap_saldo = 0;
     task_reset();
 
-    vga_set_color(0x0C);
+    vga_set_color(C_KERNEL);
     vga_puts("=== LAPORAN KAS (2 kernel thread nyata) ===\n");
-    vga_set_color(0x0F);
+    vga_set_color(C_NORMAL);
 
     t_data = task_create_pending("Data", laporan_data_task);
-    t_mon  = task_create_pending("Monitor", laporan_monitor_task);
+    t_mon  = task_create_pending("Pengawas", laporan_pengawas_task);
     if (t_data < 0 || t_mon < 0) {
         task_reset();
         return;
     }
     reg_add("Data", t_data);
-    reg_add("Monitor", t_mon);
+    reg_add("Pengawas", t_mon);
 
     lap_print_state(t_data, "NEW");
     lap_print_state(t_mon, "NEW");
+    task_record_activity("Data", "mulai laporan");
+    task_record_activity("Pengawas", "mulai pengawas");
     task_start(t_data);
     task_start(t_mon);
     tcb_t *d = task_get(t_data);
@@ -587,7 +700,7 @@ void task_run_laporan(void) {
     vga_puts(" -> READY\n");
     vga_puts("[T");
     vga_put_int(t_mon);
-    vga_puts(" Monitor] ");
+    vga_puts(" Pengawas] ");
     vga_puts(m ? state_label(m->state) : "?");
     vga_puts(" -> READY\n");
 
@@ -605,14 +718,14 @@ void task_run_laporan(void) {
     vga_puts(m ? state_label(m->state) : "?");
     vga_puts("\n=== LAPORAN SELESAI ===\n");
 
-    /* Simpan status akhir ke registry sebelum task_reset() menghapus TCB,
-     * supaya perintah 'threads' tetap menampilkan hasil yang benar. */
+    /* Simpan status akhir ke registry sebelum task_reset() menghapus TCB. */
     for (int i = 0; i < reg_count; i++) {
         if (reg_list[i].tcb_id > 0) {
             tcb_t *t = task_get(reg_list[i].tcb_id);
             if (t) {
                 k_strcpy(reg_list[i].status, state_label(t->state),
                          (int)sizeof(reg_list[i].status));
+                task_record_activity(reg_list[i].name, "selesai");
             }
         }
     }
