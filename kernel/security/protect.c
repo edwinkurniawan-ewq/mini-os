@@ -84,6 +84,13 @@ int protect_check_perm(perm_type_t perm) {
     return 0;
 }
 
+int protect_get_perm(perm_type_t perm) {
+    if (perm >= 0 && perm < PERM_COUNT) {
+        return permissions[perm] ? 1 : 0;
+    }
+    return 0;
+}
+
 int protect_set_perm_by_name(const char *name, int enable) {
     if (p_streq(name, "tambah")) {
         permissions[PERM_TAMBAH] = enable;

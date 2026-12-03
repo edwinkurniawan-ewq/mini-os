@@ -126,46 +126,65 @@ static int menu_kernel_login(void) {
 }
 
 static void menu_security(void) {
-    test_protect();
-    protect_print_perms();
+    const char *names[PERM_COUNT] = { "tambah", "lihat", "ubah", "hapus", "simpan" };
+    const char *labels[PERM_COUNT] = {
+        "1. Izin Tambah    : ",
+        "2. Izin Lihat     : ",
+        "3. Izin Ubah      : ",
+        "4. Izin Hapus     : ",
+        "5. Izin Simpan    : "
+    };
+    int last_idx = -1;
+    int last_new_val = 0;
+    int invalid = 0;
 
     for (;;) {
-        char line[40];
-        char nama[16];
-        char nilai[8];
-        int i = 0, n = 0, v = 0;
-        int enable = -1;
+        vga_set_color(C_NORMAL);
+        vga_clear();
 
         vga_set_color(C_TITLE);
-        vga_puts("\nUbah izin (contoh: hapus off), Enter untuk kembali.\n");
-        vga_set_color(C_KERNEL);
-        vga_puts("[KERNEL] # ");
+        vga_puts("=== SECURITY (IZIN USER) ===\n");
+        vga_set_color(C_DIM);
+        vga_puts("Tekan angka 1-5 untuk toggle ON/OFF, 0/Enter untuk kembali.\n\n");
+
+        for (int i = 0; i < PERM_COUNT; i++) {
+            int on = protect_get_perm((perm_type_t)i);
+            vga_set_color(C_NORMAL);
+            vga_puts(labels[i]);
+            vga_set_color(on ? C_OK : C_KERNEL);
+            vga_puts(on ? "ON\n" : "OFF\n");
+        }
+
+        vga_putc('\n');
+        if (last_idx >= 0) {
+            vga_set_color(C_OK);
+            vga_puts("[OK] ");
+            vga_puts(names[last_idx]);
+            vga_puts(last_new_val ? " -> ON\n" : " -> OFF\n");
+        } else if (invalid) {
+            vga_warn("Input tidak valid. Gunakan angka 1-5 atau 0.");
+        }
+
+        vga_set_color(C_DIM);
+        vga_puts("Pilih [1-5 toggle, 0 kembali]: ");
         vga_set_color(C_NORMAL);
 
-        cli_read_line(line, (int)sizeof(line));
-        while (line[i] == ' ') i++;
-        if (line[i] == '\0') return;
-
-        while (line[i] && line[i] != ' ' && n < 15) nama[n++] = line[i++];
-        nama[n] = '\0';
-        while (line[i] == ' ') i++;
-        while (line[i] && line[i] != ' ' && v < 7) nilai[v++] = line[i++];
-        nilai[v] = '\0';
-
-        if (menu_streq(nilai, "on") || menu_streq(nilai, "ON") ||
-            menu_streq(nilai, "1")) {
-            enable = 1;
-        } else if (menu_streq(nilai, "off") || menu_streq(nilai, "OFF") ||
-                   menu_streq(nilai, "0")) {
-            enable = 0;
+        char c = keyboard_getchar();
+        if (c == '0' || c == '\n') {
+            vga_putc('\n');
+            return;
         }
-
-        if (enable == -1 || !protect_set_perm_by_name(nama, enable)) {
-            vga_err("Format izin salah. Contoh: hapus off / tambah on");
+        if (c >= '1' && c <= '5') {
+            int idx = c - '1';
+            int next = !protect_get_perm((perm_type_t)idx);
+            protect_set_perm_by_name(names[idx], next);
+            last_idx = idx;
+            last_new_val = next;
+            invalid = 0;
         } else {
-            vga_ok("Izin berhasil diubah.");
+            last_idx = -1;
+            invalid = 1;
         }
-        protect_print_perms();
     }
 }
 
@@ -181,7 +200,7 @@ static void menu_kernel(void) {
         vga_puts("\n=== KERNEL MODE ===\n");
         vga_set_color(C_NORMAL);
         vga_puts(" 1. Round Robin (CPU preemptive)\n");
-        vga_puts(" 2. Mutex & Semaphore\n");
+        vga_puts(" 2. Mutex\n");
         vga_puts(" 3. Deadlock\n");
         vga_puts(" 4. Memori\n");
         vga_puts(" 5. VFS\n");
@@ -199,14 +218,33 @@ static void menu_kernel(void) {
             return;
         } else if (pilihan[0] == '1' && pilihan[1] == '\0') {
             if (cli_require_kernel("Round Robin")) {
+                char qbuf[16];
+                vga_set_color(C_TITLE);
+                vga_puts("\nQuantum RR saat ini: ");
+                vga_put_int((int)rr_get_quantum());
+                vga_puts(" tick\n");
+                vga_set_color(C_NORMAL);
+                vga_puts("Masukkan quantum baru (1-1000, Enter=pakai saat ini): ");
+                cli_read_line(qbuf, (int)sizeof(qbuf));
+                if (qbuf[0] != '\0') {
+                    uint32_t q = 0;
+                    for (int qi = 0; qbuf[qi]; qi++) {
+                        if (qbuf[qi] >= '0' && qbuf[qi] <= '9') q = q * 10u + (uint32_t)(qbuf[qi] - '0');
+                    }
+                    if (q >= RR_MIN_QUANTUM && q <= RR_MAX_QUANTUM) {
+                        rr_set_quantum(q);
+                        vga_ok("Quantum diperbarui.");
+                    } else {
+                        vga_warn("Quantum tidak valid, menggunakan nilai saat ini.");
+                    }
+                }
                 task_preempt_demo();
-                test_sched();
                 menu_pause();
             }
         } else if (pilihan[0] == '2' && pilihan[1] == '\0') {
-            if (cli_require_kernel("Mutex & Semaphore")) {
+            if (cli_require_kernel("Mutex")) {
+                test_race();
                 test_sync();
-                test_semaphore();
                 menu_pause();
             }
         } else if (pilihan[0] == '3' && pilihan[1] == '\0') {

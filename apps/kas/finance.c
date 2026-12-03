@@ -6,6 +6,8 @@
 #include "ata.h"
 #include "task.h"
 #include "keyboard.h"
+#include "timer.h"
+#include "memory.h"
 
 #define MAX_TRANSAKSI 20
 
@@ -34,6 +36,8 @@ static int next_transaksi_id = 1;
 static int kas_ui_active = 0;    /* 1 = layar terbagi dashboard + terminal */
 static int kas_ui_waiting = 0;   /* 1 = sedang menunggu input keyboard */
 static int kas_ui_busy = 0;      /* 1 = sedang memproses aksi kas */
+static int kas_ui_drawn = 0;     /* 1 = border dashboard sudah digambar */
+static uint32_t kas_kbd_last_tick = 0;
 static void kas_dashboard_draw(void);
 
 /* ---- Kunci Catatan Keuangan Pribadi (WOWIT Kas) ------------------------- */
@@ -98,6 +102,11 @@ static void readline(char *buf, int maxlen) {
 
     for (;;) {
         char c = keyboard_getchar();
+        /* Input keyboard diterima: tandai aktivitas I/O agar state sensitif. */
+        kas_kbd_last_tick = timer_get_ticks();
+        kas_ui_waiting = 0;
+        if (kas_ui_active) kas_dashboard_draw();
+
         if (c == '\n') {
             vga_putc('\n');
             break;
@@ -111,6 +120,10 @@ static void readline(char *buf, int maxlen) {
             buf[len++] = c;
             vga_putc(c);
         }
+
+        /* Setelah memproses karakter, kembali menunggu input berikutnya. */
+        kas_ui_waiting = 1;
+        if (kas_ui_active) kas_dashboard_draw();
     }
     buf[len] = '\0';
 
@@ -696,6 +709,7 @@ static void do_tambah_locked(void) {
 
     /* Catat ke buku log */
     logbook_add("TAMBAH", buku_kas[idx].id, tipe, in_ket);
+    task_record_activity("kas", "tambah transaksi");
 
     if (save_res == 0) {
         vga_ok("Transaksi berhasil dicatat & disimpan permanen ke disk ATA.");
@@ -764,6 +778,7 @@ static void do_ubah_locked(void) {
     buku_kas[found_idx].nominal = nominal_baru;
     finance_save_to_ramdisk_unlocked();
     logbook_add("UBAH", target_id, buku_kas[found_idx].tipe, "Nominal diubah");
+    task_record_activity("kas", "ubah transaksi");
 
     vga_ok("Transaksi berhasil diubah & disimpan.");
     vga_puts("       ID #");
@@ -808,6 +823,7 @@ static void do_hapus_locked(void) {
     buku_kas[found_idx].aktif = 0;
     finance_save_to_ramdisk_unlocked();
     logbook_add("HAPUS", target_id, buku_kas[found_idx].tipe, "Transaksi dihapus");
+    task_record_activity("kas", "hapus transaksi");
 
     vga_ok("Transaksi berhasil dihapus dari sistem.");
     vga_puts("       ID #");
@@ -824,12 +840,14 @@ static void do_simpan_locked(void) {
     int res = finance_save_to_ramdisk_unlocked();
     if (res == 0) {
         logbook_add("SIMPAN", -1, ' ', "Data disimpan ke disk ATA");
+        task_record_activity("kas", "simpan ke ATA");
         vga_ok("Data transaksi berhasil disimpan permanen ke disk ATA.");
         vga_puts("       Jumlah item aktif: ");
         print_int(hitung_aktif_unlocked());
         vga_puts("\n\n");
     } else if (res == 1) {
         logbook_add("SIMPAN", -1, ' ', "Data disimpan ke RAMDisk (sementara)");
+        task_record_activity("kas", "simpan ke RAMDisk");
         vga_warn("Disk ATA tidak ada; data hanya disimpan sementara di RAMDisk.");
         vga_puts("       Jumlah item aktif: ");
         print_int(hitung_aktif_unlocked());
@@ -974,24 +992,33 @@ static void ui_itoa(int value, char *buf) {
     buf[n] = '\0';
 }
 
+/* Tulis teks dengan padding spasi sampai maxw agar tidak ada sisa karakter lama. */
 static void ui_text(int x, int y, const char *s, int maxw, uint8_t color) {
-    char buf[64];
+    char buf[48];
     int i = 0;
 
-    while (i < maxw && i < 63 && s[i]) {
+    if (maxw > 47) maxw = 47;
+    while (i < maxw && s[i]) {
         buf[i] = s[i];
         i++;
     }
+    while (i < maxw) buf[i++] = ' ';
     buf[i] = '\0';
     vga_screen_puts_at(x, y, buf, color);
 }
 
 static void ui_int_right(int x, int y, int value, int width, uint8_t color) {
     char buf[16];
+    char out[16];
     ui_itoa(value, buf);
     int n = ui_len(buf);
-    if (n > width) n = width;
-    vga_screen_puts_at(x + width - n, y, buf, color);
+    int pad = width - n;
+    int j = 0;
+    if (pad < 0) { pad = 0; n = width; }
+    for (int i = 0; i < pad && j < 15; i++) out[j++] = ' ';
+    for (int i = 0; i < n && j < 15; i++) out[j++] = buf[i];
+    out[j] = '\0';
+    vga_screen_puts_at(x, y, out, color);
 }
 
 static const char *ui_state_text(task_state_t st) {
@@ -1016,10 +1043,13 @@ static uint8_t ui_state_color(task_state_t st) {
     }
 }
 
-static void ui_thread_row(int y, const char *nama, const char *status,
-                          uint8_t color) {
-    ui_text(2, y, nama, 16, C_NORMAL);
-    ui_text(20, y, status, 17, color);
+static void ui_row_clear(int x, int y, int w) {
+    char buf[48];
+    int i = 0;
+    if (w > 47) w = 47;
+    for (; i < w; i++) buf[i] = ' ';
+    buf[i] = '\0';
+    vga_screen_puts_at(x, y, buf, C_NORMAL);
 }
 
 static void kas_dashboard_draw(void) {
@@ -1027,63 +1057,137 @@ static void kas_dashboard_draw(void) {
 
     if (!kas_ui_active) return;
 
-    /* ---- Panel kiri: thread / aktivitas ---- */
-    vga_screen_box(0, 0, 40, 10, "THREAD / AKTIVITAS", C_USER);
-    ui_text(2, 1, "THREAD", 16, C_DIM);
-    ui_text(20, 1, "STATUS", 17, C_DIM);
-
-    y = 2;
-    ui_thread_row(y++, "kernel", "RUNNING", C_OK);
-    ui_thread_row(y++, "terminal", kas_ui_waiting ? "WAITING" : "RUNNING",
-                  kas_ui_waiting ? C_WARN : C_OK);
-    ui_thread_row(y++, "keyboard", kas_ui_waiting ? "WAITING" : "READY",
-                  kas_ui_waiting ? C_WARN : C_USER);
-    ui_thread_row(y++, "kas",
-                  kas_ui_waiting ? "WAITING" : (kas_ui_busy ? "RUNNING" : "READY"),
-                  kas_ui_waiting ? C_WARN : (kas_ui_busy ? C_OK : C_USER));
-
-    /* TCB asli: tampilkan selain kernel (id 0) bila ada. */
-    int total = task_total();
-    int ditampilkan = 0;
-    for (int i = 0; i < total && y <= 8; i++) {
-        tcb_t *t = task_get(i);
-        if (!t || t->id == 0) continue;
-        ui_thread_row(y++, t->name[0] ? t->name : "task",
-                      ui_state_text(t->state), ui_state_color(t->state));
-        ditampilkan++;
-    }
-    if (y <= 8 && total > ditampilkan + 1) {
-        char sisa[24];
-        sisa[0] = '.'; sisa[1] = '.'; sisa[2] = '.'; sisa[3] = ' ';
-        ui_itoa(total - ditampilkan - 1, sisa + 4);
-        int n = ui_len(sisa);
-        sisa[n] = ' '; sisa[n + 1] = 't'; sisa[n + 2] = 'h'; sisa[n + 3] = 'r';
-        sisa[n + 4] = '\0';
-        ui_text(2, 8, sisa, 36, C_DIM);
+    /* Gambar border sekali saja untuk menghindari flicker/glitch. */
+    if (!kas_ui_drawn) {
+        vga_screen_box(0, 0, 40, 10, "TRANSAKSI TERBARU", C_USER);
+        vga_screen_box(40, 0, 40, 10, "AKTIVITAS THREAD", C_USER);
+        ui_text(2, 1, "ID +/-  NOMINAL    KETERANGAN", 36, C_DIM);
+        ui_text(42, 1, "THREAD      STATUS     CPU  MEM", 36, C_DIM);
+        kas_ui_drawn = 1;
     }
 
-    /* ---- Panel kanan: transaksi terbaru ---- */
-    vga_screen_box(40, 0, 40, 10, "TRANSAKSI TERBARU", C_USER);
-    ui_text(42, 1, "ID  +/-  NOMINAL    KETERANGAN", 36, C_DIM);
-
+    /* ---- Panel kiri: transaksi terbaru ---- */
     y = 2;
     int ada = 0;
     for (int i = jumlah_data - 1; i >= 0 && y <= 8; i--) {
         if (!buku_kas[i].aktif) continue;
-
         ada = 1;
-        ui_int_right(42, y, buku_kas[i].id, 3, C_NORMAL);
-        char tipe[2];
-        tipe[0] = buku_kas[i].tipe;
-        tipe[1] = '\0';
-        ui_text(46, y, tipe, 1, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
-        ui_int_right(48, y, buku_kas[i].nominal, 10, C_NORMAL);
-        ui_text(59, y, buku_kas[i].ket, 19, C_NORMAL);
+        ui_int_right(2, y, buku_kas[i].id, 3, C_NORMAL);
+        {
+            char tipe[2];
+            tipe[0] = buku_kas[i].tipe;
+            tipe[1] = '\0';
+            ui_text(6, y, tipe, 1, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
+        }
+        ui_int_right(8, y, buku_kas[i].nominal, 10, C_NORMAL);
+        ui_text(19, y, buku_kas[i].ket, 19, C_NORMAL);
         y++;
     }
     if (!ada) {
-        ui_text(42, 2, "(belum ada transaksi)", 36, C_DIM);
+        ui_text(2, 2, "(belum ada transaksi)", 36, C_DIM);
+        y = 3;
     }
+    while (y <= 8) { ui_row_clear(2, y, 36); y++; }
+
+    /* ---- Panel kanan: aktivitas thread + waktu/memori ---- */
+    uint32_t now_tick = timer_get_ticks();
+    int kbd_active = (uint32_t)(now_tick - kas_kbd_last_tick) < 20;
+    const char *kbd_state;
+    uint8_t kbd_color;
+    if (kas_ui_waiting) {
+        kbd_state = kbd_active ? "RUNNING" : "WAITING";
+        kbd_color = kbd_active ? C_OK : C_WARN;
+    } else if (kbd_active) {
+        kbd_state = "RUNNING";
+        kbd_color = C_OK;
+    } else {
+        kbd_state = "READY";
+        kbd_color = C_USER;
+    }
+
+    y = 2;
+    /* Kernel: selalu berjalan saat sistem aktif */
+    ui_text(42, y, "kernel", 11, C_NORMAL);
+    ui_text(54, y, "RUNNING", 10, C_OK);
+    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
+    ui_text(68, y, "s", 1, C_DIM);
+    ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
+    ui_text(74, y, "K", 1, C_DIM);
+    y++;
+
+    /* Terminal */
+    ui_text(42, y, "terminal", 11, C_NORMAL);
+    ui_text(54, y, kas_ui_waiting ? "WAITING" : "RUNNING", 10,
+            kas_ui_waiting ? C_WARN : C_OK);
+    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
+    ui_text(68, y, "s", 1, C_DIM);
+    ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
+    ui_text(74, y, "K", 1, C_DIM);
+    y++;
+
+    /* Keyboard - sensitif terhadap I/O nyata */
+    ui_text(42, y, "keyboard", 11, C_NORMAL);
+    ui_text(54, y, kbd_state, 10, kbd_color);
+    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
+    ui_text(68, y, "s", 1, C_DIM);
+    ui_int_right(70, y, 1, 4, C_NORMAL); /* buffer/driver I/O kecil */
+    ui_text(74, y, "K", 1, C_DIM);
+    y++;
+
+    /* Kas */
+    {
+        const char *kas_state = kas_ui_waiting ? "WAITING" : (kas_ui_busy ? "RUNNING" : "READY");
+        uint8_t kas_color = kas_ui_waiting ? C_WARN : (kas_ui_busy ? C_OK : C_USER);
+        ui_text(42, y, "kas", 11, C_NORMAL);
+        ui_text(54, y, kas_state, 10, kas_color);
+        ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
+        ui_text(68, y, "s", 1, C_DIM);
+        ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
+        ui_text(74, y, "K", 1, C_DIM);
+        y++;
+    }
+
+    /* Thread TCB nyata lainnya */
+    {
+        int total = task_total();
+        for (int i = 0; i < total && y <= 7; i++) {
+            tcb_t *t = task_get(i);
+            if (!t || t->id == 0) continue;
+            ui_text(42, y, t->name[0] ? t->name : "task", 11, C_NORMAL);
+            ui_text(54, y, ui_state_text(t->state), 10, ui_state_color(t->state));
+            {
+                uint32_t elapsed = (now_tick - t->start_tick) / 100;
+                uint32_t memk = STACK_SIZE / 1024; /* footprint stack TCB per thread */
+                ui_int_right(65, y, (int)elapsed, 3, C_NORMAL);
+                ui_text(68, y, "s", 1, C_DIM);
+                ui_int_right(70, y, (int)memk, 4, C_NORMAL);
+                ui_text(74, y, "K", 1, C_DIM);
+            }
+            y++;
+        }
+        /* Baris ringkasan memori */
+        if (y <= 8) {
+            char info[40];
+            int p = 0;
+            const char *lbl = "Free:";
+            while (lbl[p]) { info[p] = lbl[p]; p++; }
+            {
+                char nbuf[16];
+                ui_itoa((int)(memory_get_free() / 1024), nbuf);
+                for (int k = 0; nbuf[k] && p < 36; k++) info[p++] = nbuf[k];
+            }
+            info[p++] = 'K'; info[p++] = '/';
+            {
+                char nbuf[16];
+                ui_itoa((int)(memory_get_total() / 1024), nbuf);
+                for (int k = 0; nbuf[k] && p < 36; k++) info[p++] = nbuf[k];
+            }
+            info[p++] = 'K'; info[p] = '\0';
+            ui_text(42, 8, info, 36, C_DIM);
+            y = 9;
+        }
+    }
+    while (y <= 8) { ui_row_clear(42, y, 36); y++; }
 }
 
 /* =========================================================================
@@ -1102,6 +1206,8 @@ void finance_run(void) {
     kas_ui_active = 1;
     kas_ui_waiting = 0;
     kas_ui_busy = 0;
+    kas_ui_drawn = 0;
+    kas_kbd_last_tick = timer_get_ticks();
     vga_set_console_top(10);
     vga_clear();
     kas_dashboard_draw();
@@ -1178,6 +1284,8 @@ void finance_run(void) {
     keyboard_set_wait_hook(0);
     kas_ui_active = 0;
     kas_ui_waiting = 0;
+    kas_ui_busy = 0;
+    kas_ui_drawn = 0;
     vga_set_console_top(0);
     vga_clear();
 }

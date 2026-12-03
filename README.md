@@ -66,10 +66,10 @@ mode dilakukan langsung dari menu utama, tanpa kata sandi.
 * **Cara Akses:** Pilih menu `3. Kernel Mode`, lalu masukkan kata sandi
   (**default: `wowit123`**, maksimal 3 percobaan, input disensor `*`).
 * **Prompt:** `[KERNEL] #` berwarna merah.
-* **Isi Menu:** Round Robin (CPU preemptive), Mutex & Semaphore, Deadlock, Memori,
+* **Isi Menu:** Round Robin (CPU preemptive), Mutex, Deadlock, Memori,
   VFS, Security (izin), dan Daftar thread. Pilih `0` untuk kembali ke menu utama.
-* **Izin Interaktif:** Pada menu Security, ketik misalnya `hapus off`, `tambah on`,
-  lalu Enter. Daftar izin dicetak ulang setelah setiap perubahan.
+* **Izin Interaktif:** Pada menu Security, tekan angka `1-5` untuk toggle ON/OFF
+  (tambah/lihat/ubah/hapus/simpan), `0` atau Enter untuk kembali.
 
 ---
 
@@ -88,11 +88,11 @@ menghasilkan pesan kesalahan berwarna merah dan menu dicetak ulang.
 ### B. Menu User Mode — WOWIT Kas
 Saat masuk User Mode, layar terbagi menjadi tiga bagian:
 
-* **Kiri atas:** panel thread/aktivitas (`kernel`, `terminal`, `keyboard`, `kas`,
-  dan TCB asli lain bila ada) dengan status `READY`, `RUNNING`, `WAITING`, atau
-  `TERMINATED`. Status berubah saat menunggu input keyboard.
-* **Kanan atas:** panel transaksi terbaru (ID, tanda `+`/`-`, nominal, keterangan).
-* **Bawah:** terminal Kas dan prompt `[USER] >`.
+* **Kiri atas:** panel **Transaksi Terbaru** (ID, tanda `+`/`-`, nominal, keterangan).
+* **Kanan atas:** panel **Aktivitas Thread** (`kernel`, `terminal`, `keyboard`, `kas`,
+  dan TCB nyata lain bila ada) dengan status `READY`, `RUNNING`, `WAITING`, atau
+  `TERMINATED`, plus waktu realtime, pemakaian memori, dan sisa memori.
+* **Bawah:** terminal Kas dan prompt `[USER] >`. Status `keyboard` sensitif terhadap I/O nyata.
 
 | Pilihan | Fungsi |
 | :--- | :--- |
@@ -111,13 +111,13 @@ dilindungi `kas_mutex`. Data yang sama dipakai oleh uji `race`, `sync`, dan
 ### C. Menu Kernel Mode
 | Pilihan | Fungsi |
 | :--- | :--- |
-| `1. Round Robin (CPU preemptive)` | Demo preemption via IRQ0 + pengujian penjadwalan Round Robin. |
-| `2. Mutex & Semaphore` | Uji race condition, mutex, dan counting semaphore. |
+| `1. Round Robin (CPU preemptive)` | Atur quantum (input user), lalu demo preemption via IRQ0 + pengujian Round Robin. |
+| `2. Mutex` | Uji race condition dan sinkronisasi mutex pada data kas. |
 | `3. Deadlock` | Skenario dua resource, deteksi *wait-for graph*, lalu pemulihan. |
 | `4. Memori` | Uji `kmalloc`/`kfree`, OOM, dan *coalescing*. |
 | `5. VFS` | Uji siklus berkas RAMDisk dan tampilkan daftar berkas. |
-| `6. Security (izin)` | Uji proteksi mode dan ubah izin Kas secara interaktif. |
-| `7. Daftar thread` | Snapshot thread dari tabel TCB asli (ID, nama, status). |
+| `6. Security (izin)` | Toggle izin USER (tambah/lihat/ubah/hapus/simpan) dengan tombol angka 1-5. |
+| `7. Daftar thread` | Snapshot TCB asli + log aktivitas thread, waktu realtime, memori pakai, dan sisa memori. |
 | `0. Kembali` | Kembali ke menu utama (mode User). |
 
 ---

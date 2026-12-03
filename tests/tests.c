@@ -189,64 +189,12 @@ void test_deadlock(void) {
     finance_test_restore();
 }
 
-/* ===================== 4. UJI COUNTING SEMAPHORE ===================== */
-
-static semaphore_t  sem_empty, sem_full;
-static volatile int prod_buffer = 0;
-static volatile int prod_count = 0, cons_count = 0;
-
-static void producer_task(void) {
-    for (int i = 0; i < TEST_ITER; i++) {
-        semaphore_wait(&sem_empty);     /* slot buffer kosong */
-        prod_buffer = i;
-        prod_count++;
-        vga_puts("  [Prod] barang ");
-        vga_put_int(i);
-        vga_puts(" masuk buffer\n");
-        semaphore_signal(&sem_full);    /* ada barang siap diambil */
-    }
-}
-
-static void consumer_task(void) {
-    for (int i = 0; i < TEST_ITER; i++) {
-        semaphore_wait(&sem_full);      /* barang tersedia */
-        int item = prod_buffer;
-        cons_count++;
-        vga_puts("  [Cons] barang ");
-        vga_put_int(item);
-        vga_puts(" diterima\n");
-        semaphore_signal(&sem_empty);   /* slot buffer kosong lagi */
-    }
-}
+/* (Semaphore dihapus: sistem hanya menggunakan Mutex) */
 
 void test_semaphore(void) {
-    vga_set_color(C_KERNEL);
-    vga_puts("\n=== UJI COUNTING SEMAPHORE (producer/consumer) ===\n");
+    vga_set_color(C_TITLE);
+    vga_puts("\n[INFO] Uji semaphore dinonaktifkan: sistem hanya menggunakan Mutex.\n");
     vga_set_color(C_NORMAL);
-
-    semaphore_init(&sem_empty, 1);     /* 1 slot buffer kosong */
-    semaphore_init(&sem_full, 0);      /* belum ada barang */
-    prod_count = cons_count = 0;
-    task_reset();
-    task_create("producer", producer_task);
-    task_create("consumer", consumer_task);
-
-    task_run_until_blocked();
-
-    vga_puts("  produced=");
-    vga_put_int(prod_count);
-    vga_puts("  consumed=");
-    vga_put_int(cons_count);
-    vga_puts("\n");
-    if (prod_count == TEST_ITER && cons_count == TEST_ITER) {
-        vga_set_color(C_OK);
-        vga_puts("  [LULUS] semua barang diproduksi & dikonsumsi\n");
-    } else {
-        vga_set_color(C_KERNEL);
-        vga_puts("  [GAGAL] ada barang yang tertinggal\n");
-    }
-    vga_set_color(C_NORMAL);
-    task_reset();
 }
 
 /* ===================== 5. UJI PROTEKSI HAK AKSES ===================== */

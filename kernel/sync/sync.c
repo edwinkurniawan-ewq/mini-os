@@ -1,11 +1,10 @@
 /*
  * kernel/sync/sync.c -- Primitif sinkronisasi (Minggu 3, PIC 2 / Rasya)
  *
- * Mutex     : kepemilikan eksklusif + antrean penunggu FIFO + handoff ownership
- *             saat unlock (tidak ada barging saat mutex dilepas).
- * Semaphore : counting semaphore dengan token; wait memblokir task.
- * Deadlock  : deteksi via wait-for graph (A menunggu mutex milik B, B
- *             menunggu mutex milik A  ->  siklus).
+ * Mutex    : kepemilikan eksklusif + antrean penunggu FIFO + handoff ownership
+ *            saat unlock (tidak ada barging saat mutex dilepas).
+ * Deadlock : deteksi via wait-for graph (A menunggu mutex milik B, B
+ *            menunggu mutex milik A  ->  siklus).
  */
 
 #include "sync.h"
@@ -124,58 +123,7 @@ int mutex_waiters(mutex_t *m) {
     return m->nwait;
 }
 
-/* ---- Counting semaphore ------------------------------------------------- */
-
-void semaphore_init(semaphore_t *s, int initial) {
-    s->value = initial;
-    s->head = s->tail = s->nwait = 0;
-}
-
-void semaphore_wait(semaphore_t *s) {
-    for (;;) {
-        uint32_t flags = irq_save_disable();
-
-        if (s->value > 0) {
-            s->value--;
-            irq_restore(flags);
-            return;
-        }
-
-        waitq_push(s->waiters, &s->tail, &s->nwait, task_current_id());
-        task_block_on(s, WAIT_SEM);
-        irq_restore(flags);
-    }
-}
-
-int semaphore_trywait(semaphore_t *s) {
-    uint32_t flags = irq_save_disable();
-    int ok = 0;
-
-    if (s->value > 0) {
-        s->value--;
-        ok = 1;
-    }
-    irq_restore(flags);
-    return ok;
-}
-
-void semaphore_signal(semaphore_t *s) {
-    uint32_t flags = irq_save_disable();
-
-    s->value++;
-    int w = waitq_pop(s->waiters, &s->head, &s->nwait);
-    if (w >= 0) task_wake(w);
-
-    irq_restore(flags);
-}
-
-int semaphore_value(semaphore_t *s) {
-    return s->value;
-}
-
-int semaphore_waiters(semaphore_t *s) {
-    return s->nwait;
-}
+/* (Semaphore dihapus: sistem hanya menggunakan Mutex) */
 
 /* ---- Deteksi deadlock: wait-for graph ----------------------------------- */
 
@@ -251,5 +199,5 @@ void sync_print_deadlock(void) {
 void sync_init(void) {
     mutex_reg_count = 0;
     deadlock_len    = 0;
-    vga_puts("[SYNC] Mutex + Semaphore + deteksi deadlock siap\n");
+    vga_puts("[SYNC] Mutex + deteksi deadlock siap\n");
 }

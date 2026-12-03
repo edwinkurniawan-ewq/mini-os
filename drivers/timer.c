@@ -109,6 +109,10 @@ void timer_tick(void) {
     advance_tick(1);
 }
 
+void timer_reset_slice(void) {
+    slice_ticks = 0;
+}
+
 /* Baca nilai hitung mundur Channel 0 (latch dulu agar stabil). */
 static uint16_t pit_read_count(void) {
     uint8_t lo, hi;

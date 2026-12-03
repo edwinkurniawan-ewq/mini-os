@@ -18,8 +18,7 @@ typedef enum {
 /* Jenis sumber daya yang sedang ditunggu task (dipakai deteksi deadlock) */
 typedef enum {
     WAIT_NONE  = 0,
-    WAIT_MUTEX = 1,
-    WAIT_SEM   = 2
+    WAIT_MUTEX = 1
 } wait_kind_t;
 
 /* Thread Control Block */
@@ -32,7 +31,7 @@ typedef struct {
     task_state_t state;
     int          id;
     char         name[16];
-    void        *wait_res;         /* mutex/semaphore yang sedang ditunggu */
+    void        *wait_res;         /* mutex yang sedang ditunggu */
     wait_kind_t  wait_kind;
     uint8_t      stack[STACK_SIZE];
 } tcb_t;
@@ -60,10 +59,11 @@ void  task_reset(void);                /* bersihkan task hasil uji coba */
 int   task_total(void);
 tcb_t *task_get(int id);
 
-/* Fungsi tracking thread sesuai referensi foto */
+/* Fungsi tracking thread + log aktivitas */
 int   task_register_logger_start(void);
 void  task_register_logger_stop(int t_num);
 void  task_print_threads(void);
+void  task_record_activity(const char *name, const char *action);
 void  task_run_laporan(void);
 
 #endif /* TASK_H */
