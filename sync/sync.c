@@ -12,6 +12,7 @@
 #include "task.h"
 #include "kernel.h"
 #include "vga.h"
+#include "irq.h"
 
 #define SYNC_MAX_MUTEX 8
 
@@ -40,10 +41,11 @@ static int waitq_pop(int *q, int *head, int *n) {
 
 /* ---- Mutex -------------------------------------------------------------- */
 
-void mutex_init(mutex_t *m) {
+void mutex_init_named(mutex_t *m, const char *name) {
     m->locked   = 0;
     m->owner_id = -1;
     m->head = m->tail = m->nwait = 0;
+    m->name = name ? name : "mutex";
 
     /* daftarkan sekali saja untuk keperluan deteksi deadlock */
     for (int i = 0; i < mutex_reg_count; i++) {
@@ -54,42 +56,60 @@ void mutex_init(mutex_t *m) {
     }
 }
 
+void mutex_init(mutex_t *m) {
+    mutex_init_named(m, "mutex");
+}
+
 void mutex_lock(mutex_t *m) {
+    uint32_t flags = irq_save_disable();
     int me = task_current_id();
 
     if (!m->locked) {
         m->locked   = 1;
         m->owner_id = me;
+        irq_restore(flags);
         return;
     }
 
-    /* Diperebutkan: antre lalu blokir sampai mutex dilepas pemilik */
+    /* Antrean + perubahan status WAITING harus satu blok atomik terhadap
+     * IRQ0, jika tidak thread bisa "terbangun" sebelum sempat diblokir. */
     waitq_push(m->waiters, &m->tail, &m->nwait, me);
     task_block_on(m, WAIT_MUTEX);
-    /* Ownership sudah dipindahkan oleh mutex_unlock ke task ini */
+    /* Ownership sudah dipindahkan mutex_unlock ke task ini. */
+    irq_restore(flags);
 }
 
 int mutex_trylock(mutex_t *m) {
-    if (m->locked) return 0;
-    m->locked   = 1;
-    m->owner_id = task_current_id();
-    return 1;
+    uint32_t flags = irq_save_disable();
+    int ok = 0;
+
+    if (!m->locked) {
+        m->locked   = 1;
+        m->owner_id = task_current_id();
+        ok = 1;
+    }
+    irq_restore(flags);
+    return ok;
 }
 
 int mutex_unlock(mutex_t *m) {
-    if (!m->locked) return 0;
-    if (m->owner_id != task_current_id()) return 0;  /* bukan pemilik */
+    uint32_t flags = irq_save_disable();
+    int ok = 0;
 
-    int w = waitq_pop(m->waiters, &m->head, &m->nwait);
-    if (w >= 0) {
-        /* Handoff: lock tidak pernah "bebas" di antara dua task */
-        m->owner_id = w;
-        task_wake(w);
-    } else {
-        m->locked   = 0;
-        m->owner_id = -1;
+    if (m->locked && m->owner_id == task_current_id()) {
+        int w = waitq_pop(m->waiters, &m->head, &m->nwait);
+        if (w >= 0) {
+            /* Handoff: lock tidak pernah "bebas" di antara dua task */
+            m->owner_id = w;
+            task_wake(w);
+        } else {
+            m->locked   = 0;
+            m->owner_id = -1;
+        }
+        ok = 1;
     }
-    return 1;
+    irq_restore(flags);
+    return ok;
 }
 
 int mutex_is_locked(mutex_t *m) {
@@ -112,24 +132,41 @@ void semaphore_init(semaphore_t *s, int initial) {
 }
 
 void semaphore_wait(semaphore_t *s) {
-    while (s->value <= 0) {
-        int me = task_current_id();
-        waitq_push(s->waiters, &s->tail, &s->nwait, me);
+    for (;;) {
+        uint32_t flags = irq_save_disable();
+
+        if (s->value > 0) {
+            s->value--;
+            irq_restore(flags);
+            return;
+        }
+
+        waitq_push(s->waiters, &s->tail, &s->nwait, task_current_id());
         task_block_on(s, WAIT_SEM);
+        irq_restore(flags);
     }
-    s->value--;
 }
 
 int semaphore_trywait(semaphore_t *s) {
-    if (s->value <= 0) return 0;
-    s->value--;
-    return 1;
+    uint32_t flags = irq_save_disable();
+    int ok = 0;
+
+    if (s->value > 0) {
+        s->value--;
+        ok = 1;
+    }
+    irq_restore(flags);
+    return ok;
 }
 
 void semaphore_signal(semaphore_t *s) {
+    uint32_t flags = irq_save_disable();
+
     s->value++;
     int w = waitq_pop(s->waiters, &s->head, &s->nwait);
     if (w >= 0) task_wake(w);
+
+    irq_restore(flags);
 }
 
 int semaphore_value(semaphore_t *s) {
@@ -175,19 +212,39 @@ int sync_detect_deadlock(void) {
     return 0;
 }
 
+static void print_wait_task(int id) {
+    tcb_t *t = task_get(id);
+
+    if (t && t->name[0]) {
+        vga_puts(t->name);
+        vga_puts("(T");
+        vga_put_int(id);
+        vga_putc(')');
+    } else {
+        vga_puts("T");
+        vga_put_int(id);
+    }
+}
+
 void sync_print_deadlock(void) {
     vga_set_color(0x0C);
-    vga_puts("[DEADLOCK] Siklus wait-for: ");
+    vga_puts("[DEADLOCK] Siklus wait-for graph:\n");
     for (int i = 0; i < deadlock_len; i++) {
-        vga_puts("T");
-        vga_put_int(deadlock_chain[i]);
-        vga_puts(" -> ");
+        tcb_t *t = task_get(deadlock_chain[i]);
+        mutex_t *m = NULL;
+
+        if (t && t->wait_kind == WAIT_MUTEX && t->wait_res) {
+            m = (mutex_t *)t->wait_res;
+        }
+
+        vga_puts("  ");
+        print_wait_task(deadlock_chain[i]);
+        vga_puts(" --[menunggu ");
+        vga_puts(m && m->name ? m->name : "mutex");
+        vga_puts("]--> ");
+        print_wait_task(deadlock_chain[(i + 1) % deadlock_len]);
+        vga_putc('\n');
     }
-    if (deadlock_len > 0) {
-        vga_puts("T");
-        vga_put_int(deadlock_chain[0]);
-    }
-    vga_puts("\n");
     vga_set_color(0x0F);
 }
 
