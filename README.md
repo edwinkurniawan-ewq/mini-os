@@ -1,168 +1,445 @@
-# WOWIT OS (Mini Bare-Metal x86 Operating System)
 
-WOWIT OS adalah sistem operasi *bare-metal* 32-bit berbasis arsitektur x86 yang dibangun dari nol menggunakan bahasa C dan Assembly (NASM) tanpa bergantung pada *standard library* sistem operasi host (`stdio.h`, `stdlib.h`, `string.h`). Sistem operasi ini dirancang secara modular dengan dukungan *preemptive multitasking*, manajemen memori dinamis, sistem berkas virtual (RAMDisk), penyimpanan permanen ATA, kontrol hak akses berbasis mode, serta aplikasi pengguna interaktif.
+# WOWIT OS
+### Mini Bare-Metal x86 Operating System
+
+WOWIT OS adalah proyek sistem operasi edukasional **bare-metal 32-bit untuk arsitektur x86** yang dikembangkan menggunakan bahasa C dan Assembly (NASM). Proyek ini dibuat untuk mempelajari konsep dasar sistem operasi, mulai dari proses booting, penanganan interupsi, penjadwalan task, manajemen memori, sinkronisasi, hingga sistem berkas dan aplikasi sederhana.
+
+Sistem dijalankan melalui emulator QEMU dan dikembangkan tanpa menggunakan standard library C dari sistem operasi host untuk fungsi kernel.
+
+> **Catatan:** WOWIT OS merupakan proyek pembelajaran. User Mode dan Kernel Mode menggunakan mekanisme proteksi internal untuk membatasi akses operasi, bukan isolasi privilege Ring 3 seperti pada sistem operasi modern.
 
 ---
 
-## 1. Struktur Direktori & Daftar File
+## Daftar Isi
 
-Seluruh kode sumber dipisahkan ke dalam direktori spesifik sesuai subsistem arsitektur sistem operasi, sementara seluruh artefak hasil kompilasi (`.o`, `.d`, `kernel.exe`, `kernel.bin`) diisolasi ke dalam folder `build/`.
+- [Fitur Utama](#fitur-utama)
+- [Struktur Direktori](#struktur-direktori)
+- [Arsitektur Sistem](#arsitektur-sistem)
+- [Mode Penggunaan](#mode-penggunaan)
+- [Aplikasi WOWIT Kas](#aplikasi-wowit-kas)
+- [Penyimpanan Data](#penyimpanan-data)
+- [Persyaratan](#persyaratan)
+- [Build dan Menjalankan](#build-dan-menjalankan)
+- [Pengujian](#pengujian)
+- [Dokumentasi AI](#dokumentasi-ai)
+- [Tim Pengembang](#tim-pengembang)
+
+---
+
+## Fitur Utama
+
+- **Bootloader:** Proses booting kernel menggunakan Assembly.
+- **GDT dan IDT:** Pengaturan Global Descriptor Table dan Interrupt Descriptor Table.
+- **Interrupt Handling:** Penanganan interupsi melalui ISR Assembly dan PIC.
+- **VGA Text Mode:** Tampilan terminal dengan dukungan warna.
+- **Keyboard Driver:** Input keyboard melalui polling PS/2.
+- **PIT Timer:** Timer sistem dengan frekuensi 100 Hz.
+- **Task Management:** Pengelolaan task menggunakan Task Control Block (TCB).
+- **Thread Management:** Pengelolaan thread dan context switching.
+- **Round Robin Scheduling:** Penjadwalan preemptive berbasis interupsi timer.
+- **Synchronization:** Implementasi mutex dan counting semaphore.
+- **Deadlock Detection:** Deteksi deadlock menggunakan wait-for graph.
+- **Memory Management:** Pengelolaan kernel heap dan alokasi memori dinamis.
+- **Virtual File System:** Sistem berkas sederhana berbasis RAMDisk.
+- **ATA Driver:** Penyimpanan permanen melalui ATA PIO 28-bit.
+- **Security:** Pengaturan hak akses operasi User Mode.
+- **WOWIT Kas:** Aplikasi pencatatan transaksi keuangan sederhana.
+
+---
+
+## Struktur Direktori
+
+Struktur direktori proyek disusun berdasarkan pembagian tanggung jawab setiap komponen sistem operasi.
 
 ```text
 mini-os/
+│
 ├── boot/
-│   ├── boot.asm             # Entry point Multiboot & stack kernel
-│   ├── flush.asm            # gdt_flush / idt_flush (register GDTR & IDTR)
-│   ├── isr.asm              # 256 stub interupsi + tabel alamat handler
-│   └── linker.ld            # Tata letak segmen memori kernel
-├── build/                   # Output kompilasi (diabaikan Git)
+│   ├── boot.asm
+│   ├── flush.asm
+│   ├── isr.asm
+│   └── linker.ld
+│
 ├── drivers/
-│   ├── ata.c / ata.h        # Driver ATA PIO 28-bit + format/checksum kas
-│   ├── keyboard.c           # Driver keyboard PS/2 (polling) + scroll mouse
-│   ├── timer.c              # Driver PIT 100 Hz + tick scheduler
-│   └── vga.c                # Driver VGA teks, warna, kotak, dan helper pesan
+│   ├── ata.c
+│   ├── ata.h
+│   ├── keyboard.c
+│   ├── timer.c
+│   └── vga.c
+│
 ├── kernel/
-│   ├── include/             # Seluruh header antarmuka kernel
-│   ├── main.c               # Inisialisasi seluruh subsistem
-│   ├── gdt.c                # Global Descriptor Table
-│   ├── idt.c                # IDT, remap PIC, dispatch IRQ
-│   ├── sched/               # task.c, thread.c, rr.c, switch.asm
-│   ├── sync/                # sync.c (mutex, semaphore, deadlock)
-│   ├── mem/                 # memory.c (heap dinamis)
-│   ├── fs/                  # vfs.c (RAMDisk)
-│   └── security/            # protect.c (mode & izin akses)
-├── apps/kas/
-│   ├── finance.c            # Aplikasi Catatan Keuangan (WOWIT Kas)
-│   └── logbook.c            # Buku log aktivitas keuangan
+│   ├── include/
+│   │
+│   ├── fs/
+│   │   └── vfs.c
+│   │
+│   ├── mem/
+│   │   └── memory.c
+│   │
+│   ├── sched/
+│   │   ├── rr.c
+│   │   ├── task.c
+│   │   ├── thread.c
+│   │   └── switch.asm
+│   │
+│   ├── security/
+│   │   └── protect.c
+│   │
+│   ├── sync/
+│   │   └── sync.c
+│   │
+│   ├── gdt.c
+│   ├── idt.c
+│   └── main.c
+│
+├── apps/
+│   └── kas/
+│       ├── finance.c
+│       └── logbook.c
+│
 ├── ui/
-│   ├── menu.c               # Menu utama 1/2/3 dan menu mode
-│   └── cli.c                # Input, splash, dan loop antarmuka
+│   ├── cli.c
+│   └── menu.c
+│
 ├── tests/
-│   └── tests.c              # Test harness seluruh subsistem
+│   └── tests.c
+│
 ├── docs/
-│   └── PREEMPTION.md        # Bukti alur preemption IRQ0 -> context switch
-├── disk.img                 # Disk ATA 1 MB (dibuat oleh make disk/run)
+│   └── AI_USAGE.md
+│
 ├── .gitignore
-└── Makefile                 # wildcard source, build, disk, run
+├── Makefile
+└── README.md
 ```
 
+### Penjelasan Direktori
+
+| Direktori | Fungsi |
+|---|---|
+| `boot/` | Berisi bootloader, ISR Assembly, flush descriptor, dan linker script. |
+| `drivers/` | Berisi driver perangkat keras seperti VGA, keyboard, timer, dan ATA. |
+| `kernel/` | Berisi komponen utama sistem operasi. |
+| `kernel/include/` | Menyimpan header dan antarmuka internal kernel. |
+| `kernel/fs/` | Mengelola Virtual File System. |
+| `kernel/mem/` | Mengelola alokasi dan penggunaan memori. |
+| `kernel/sched/` | Mengelola task, thread, scheduling, dan context switching. |
+| `kernel/security/` | Mengatur mode dan hak akses pengguna. |
+| `kernel/sync/` | Mengelola mutex, semaphore, dan deteksi deadlock. |
+| `apps/kas/` | Berisi implementasi aplikasi WOWIT Kas dan logbook. |
+| `ui/` | Mengelola antarmuka CLI dan menu sistem. |
+| `tests/` | Berisi program pengujian subsistem sistem operasi. |
+| `docs/` | Menyimpan dokumentasi tambahan proyek. |
+
+### File Hasil Build
+
+Direktori dan file berikut dihasilkan selama proses kompilasi atau eksekusi:
+
+```text
+build/
+├── boot/
+├── drivers/
+├── kernel/
+├── apps/
+├── ui/
+├── tests/
+├── kernel.exe
+└── kernel.bin
+
+disk.img
+```
+
+Direktori `build/` berisi hasil kompilasi, sedangkan `disk.img` digunakan sebagai media penyimpanan ATA virtual.
+
+File-file tersebut diabaikan oleh Git melalui `.gitignore`.
+
 ---
 
-## 2. Arsitektur Hak Akses (User Mode vs Kernel Mode)
+## Arsitektur Sistem
 
-WOWIT OS memisahkan lingkungan eksekusi menjadi dua tingkat hak akses. Perpindahan
-mode dilakukan langsung dari menu utama, tanpa kata sandi.
+### 1. Boot dan Inisialisasi Kernel
 
-### A. User Mode
-* **Status:** Mode bawaan saat sistem selesai *booting*.
-* **Akses:** Hanya aplikasi **WOWIT Kas** (catatan keuangan pribadi). Pengujian
-  tingkat rendah, penjadwalan CPU, memori, VFS, dan pengaturan izin tidak tersedia.
-* **Prompt:** `[USER] >` berwarna biru.
-* **Proteksi:** Operasi Kas (lihat/tambah/ubah/hapus/simpan) dapat dimatikan dari
-  Kernel Mode. Jika izin dimatikan, User Mode menolak dengan pesan
-  `[AKSES DITOLAK]`.
+Proses boot dimulai melalui `boot/boot.asm`. Setelah kernel memperoleh kendali, fungsi `kernel_main()` pada `kernel/main.c` melakukan inisialisasi subsistem.
 
-### B. Kernel Mode
-* **Cara Akses:** Pilih menu `3. Kernel Mode`, lalu masukkan kata sandi
-  (**default: `wowit123`**, maksimal 3 percobaan, input disensor `*`).
-* **Prompt:** `[KERNEL] #` berwarna merah.
-* **Isi Menu:** Round Robin (CPU preemptive), Mutex, Deadlock, Memori,
-  VFS, Security (izin), dan Daftar thread. Pilih `0` untuk kembali ke menu utama.
-* **Izin Interaktif:** Pada menu Security, tekan angka `1-5` untuk toggle ON/OFF
-  (tambah/lihat/ubah/hapus/simpan), `0` atau Enter untuk kembali.
+Urutan inisialisasi meliputi:
+
+1. Inisialisasi VGA.
+2. Inisialisasi GDT dan IDT.
+3. Inisialisasi manajemen memori.
+4. Inisialisasi PIT Timer dan Keyboard.
+5. Inisialisasi Thread dan Task Manager.
+6. Inisialisasi Synchronization dan Protection.
+7. Inisialisasi VFS dan ATA Driver.
+8. Inisialisasi Logbook dan Finance.
+9. Inisialisasi Round Robin.
+10. Inisialisasi CLI dan aktivasi interupsi.
+
+### 2. Task dan Thread Management
+
+Pengelolaan task menggunakan struktur **Task Control Block (TCB)** yang menyimpan informasi mengenai task, termasuk status eksekusinya.
+
+Sistem mendukung:
+- Pembuatan dan pengelolaan task.
+- Pengelolaan thread.
+- Perpindahan konteks menggunakan Assembly.
+- Penjadwalan task berdasarkan status READY dan RUNNING.
+- Preemptive context switching.
+
+### 3. Round Robin Scheduling
+
+WOWIT OS mengimplementasikan algoritma Round Robin untuk mendistribusikan waktu penggunaan CPU kepada task.
+
+Penjadwalan memanfaatkan interupsi PIT Timer untuk melakukan preemption.
+
+Konfigurasi quantum:
+- Default: 5 tick.
+- Minimum: 1 tick.
+- Maksimum: 1000 tick.
+- 1 tick setara dengan 10 ms.
+
+### 4. Synchronization dan Deadlock
+
+Sistem menyediakan beberapa mekanisme sinkronisasi:
+
+- **Mutex:** Melindungi resource bersama dari akses bersamaan.
+- **Counting Semaphore:** Mengatur koordinasi antar-thread.
+- **Race Condition Testing:** Mengamati masalah perubahan data akibat akses bersamaan.
+- **Deadlock Detection:** Mendeteksi siklus ketergantungan resource menggunakan wait-for graph.
+
+Pengujian juga mencakup metode pemulihan deadlock melalui resource ordering dan trylock dengan backoff.
+
+### 5. Memory Management
+
+Modul manajemen memori berada di `kernel/mem/`.
+
+Fungsinya meliputi:
+- Alokasi memori dinamis.
+- Pelepasan memori.
+- Pengelolaan kernel heap.
+- Pengujian Out of Memory (OOM).
+- Penggabungan blok memori kosong (coalescing).
+
+### 6. Virtual File System
+
+Virtual File System berada di `kernel/fs/`.
+
+VFS menyediakan pengelolaan berkas sederhana menggunakan RAMDisk sebagai media penyimpanan sementara.
+
+### 7. Security dan Protection
+
+Modul proteksi berada di `kernel/security/protect.c`.
+
+Fitur yang tersedia:
+- Pengaturan User Mode dan Kernel Mode.
+- Pemeriksaan hak akses.
+- Pengaturan izin operasi.
+- Audit penolakan akses.
+- Critical section protection.
+
+Terdapat lima jenis izin operasi:
+
+1. Tambah.
+2. Lihat.
+3. Ubah.
+4. Hapus.
+5. Simpan.
 
 ---
 
-## 3. Daftar Menu & Panduan Penggunaan
+## Mode Penggunaan
 
-Semua menu memakai input **angka + Enter**. Angka yang tidak dikenal akan
-menghasilkan pesan kesalahan berwarna merah dan menu dicetak ulang.
+WOWIT OS memiliki dua mode utama yang dapat diakses melalui menu utama.
 
-### A. Menu Utama
+### Menu Utama
+
 | Pilihan | Fungsi |
-| :--- | :--- |
-| `1. Info OS` | Identitas sistem, mode aktif, tick timer, heap, RAMDisk, dan status disk ATA. |
-| `2. User Mode` | Membuka aplikasi WOWIT Kas (hanya fitur kas). |
-| `3. Kernel Mode` | Membuka menu pengujian dan konfigurasi kernel. |
+|---|---|
+| `1` | Menampilkan informasi sistem operasi. |
+| `2` | Masuk ke User Mode. |
+| `3` | Masuk ke Kernel Mode melalui autentikasi. |
 
-### B. Menu User Mode — WOWIT Kas
-Saat masuk User Mode, layar terbagi menjadi tiga bagian:
+### User Mode
 
-* **Kiri atas:** panel **Transaksi Terbaru** (ID, tanda `+`/`-`, nominal, keterangan).
-* **Kanan atas:** panel **Aktivitas Thread** (`kernel`, `terminal`, `keyboard`, `kas`,
-  dan TCB nyata lain bila ada) dengan status `READY`, `RUNNING`, `WAITING`, atau
-  `TERMINATED`, plus waktu realtime, pemakaian memori, dan sisa memori.
-* **Bawah:** terminal Kas dan prompt `[USER] >`. Status `keyboard` sensitif terhadap I/O nyata.
+User Mode digunakan untuk menjalankan aplikasi WOWIT Kas.
 
-| Pilihan | Fungsi |
-| :--- | :--- |
-| `1. Lihat transaksi` | Menampilkan tabel transaksi dan saldo akhir. |
-| `2. Tambah` | Mencatat transaksi baru (keterangan, nominal, jenis). |
-| `3. Ubah` | Mengubah nominal berdasarkan ID transaksi. |
-| `4. Hapus` | Menghapus transaksi berdasarkan ID. |
-| `5. Simpan` | Menyimpan data ke disk ATA secara permanen (cadangan RAMDisk tetap dibuat). |
-| `0. Kembali` | Kembali ke menu utama. |
+Pengguna dapat mengelola transaksi keuangan sesuai dengan izin operasi yang diberikan.
 
-Setiap perubahan (tambah/ubah/hapus) juga otomatis disimpan. Seluruh operasi Kas
-dilindungi `kas_mutex`. Data yang sama dipakai oleh uji `race`, `sync`, dan
-`deadlock` melalui dua resource: `mutex_buku_kas` (tabel di RAM) dan
-`mutex_file_vfs` (berkas `kas.dat` di RAMDisk).
+### Kernel Mode
 
-### C. Menu Kernel Mode
-| Pilihan | Fungsi |
-| :--- | :--- |
-| `1. Round Robin (CPU preemptive)` | Atur quantum (input user), lalu demo preemption via IRQ0 + pengujian Round Robin. |
-| `2. Mutex` | Uji race condition dan sinkronisasi mutex pada data kas. |
-| `3. Deadlock` | Skenario dua resource, deteksi *wait-for graph*, lalu pemulihan. |
-| `4. Memori` | Uji `kmalloc`/`kfree`, OOM, dan *coalescing*. |
-| `5. VFS` | Uji siklus berkas RAMDisk dan tampilkan daftar berkas. |
-| `6. Security (izin)` | Toggle izin USER (tambah/lihat/ubah/hapus/simpan) dengan tombol angka 1-5. |
-| `7. Daftar thread` | Snapshot TCB asli + log aktivitas thread, waktu realtime, memori pakai, dan sisa memori. |
-| `0. Kembali` | Kembali ke menu utama (mode User). |
+Kernel Mode menyediakan menu untuk pengujian dan demonstrasi komponen internal sistem operasi.
+
+| Pilihan | Fitur |
+|---|---|
+| `1` | Round Robin Scheduling dan preemption. |
+| `2` | Pengujian Race Condition dan Mutex. |
+| `3` | Pengujian Deadlock. |
+| `4` | Pengujian Memory Management. |
+| `5` | Pengujian Virtual File System. |
+| `6` | Pengaturan Security dan hak akses. |
+| `7` | Menampilkan daftar thread. |
+| `0` | Kembali ke menu utama. |
 
 ---
 
-## 4. Penyimpanan Permanen (Disk ATA)
+## Aplikasi WOWIT Kas
 
-Selain RAMDisk VFS, WOWIT OS memiliki driver ATA PIO 28-bit (`drivers/ata.c`)
-untuk menyimpan buku kas ke `disk.img` 1 MB.
+WOWIT Kas merupakan aplikasi pencatatan keuangan sederhana yang berjalan di atas WOWIT OS.
 
-* **Layout:** sektor 0 berisi header (`WOWITKAS`, versi, jumlah transaksi, ukuran
-  payload, checksum); sektor 1–2 berisi payload `kas_store_t`.
-* **Validasi:** magic, versi, ukuran, dan checksum diperiksa saat memuat. Disk
-  kosong/belum diformat akan ditulis header valid secara otomatis.
-* **Fallback:** bila disk ATA tidak terpasang, sistem menampilkan peringatan dan
-  menyimpan sementara ke RAMDisk (`kas.dat`). Data hilang saat reboot.
-* **Timeout:** seluruh operasi PIO memakai batas tunggu agar tidak menggantung
-  bila perangkat tidak merespons.
+Aplikasi ini digunakan sebagai contoh penerapan sistem operasi dalam mengelola aplikasi yang membutuhkan penyimpanan data, sinkronisasi, dan pengelolaan resource.
+
+### Fitur Aplikasi
+
+- Menambahkan transaksi pemasukan.
+- Menambahkan transaksi pengeluaran.
+- Melihat daftar transaksi.
+- Mengubah transaksi berdasarkan ID.
+- Menghapus transaksi.
+- Menghitung saldo berdasarkan transaksi aktif.
+- Menyimpan data transaksi.
+- Menampilkan dashboard keuangan.
+
+Aplikasi ini juga digunakan sebagai objek pengujian concurrency, khususnya untuk memperlihatkan penerapan mutex, race condition, dan deadlock.
 
 ---
 
-## 5. Cara Kompilasi & Menjalankan di QEMU
+## Penyimpanan Data
 
-Pastikan toolchain `gcc` (i386/multilib), `nasm`, `ld`, `objcopy`, `dd`, dan
-`qemu-system-i386` tersedia (MSYS2/Linux).
+WOWIT OS menggunakan dua mekanisme penyimpanan:
+
+| Media | Fungsi | Karakteristik |
+|---|---|---|
+| RAMDisk VFS | Menyimpan berkas sementara. | Data hilang setelah sistem dimatikan. |
+| ATA PIO | Menyimpan data WOWIT Kas secara permanen. | Data tersimpan dalam disk image. |
+
+Sistem menggunakan `disk.img` sebagai media penyimpanan ATA virtual berukuran 1 MB.
+
+Apabila perangkat ATA tidak tersedia, aplikasi akan menggunakan RAMDisk sebagai penyimpanan sementara.
+
+---
+
+## Persyaratan
+
+Sebelum menjalankan proyek, pastikan perangkat pengembangan telah memiliki:
+
+| Software | Fungsi |
+|---|---|
+| GCC | Kompilasi kode C 32-bit. |
+| NASM | Kompilasi Assembly. |
+| GNU LD | Linking kernel. |
+| GNU objcopy | Konversi hasil linking. |
+| GNU Make | Menjalankan proses build. |
+| QEMU | Emulasi sistem operasi. |
+
+Toolchain harus mendukung konfigurasi yang digunakan dalam Makefile, termasuk NASM `-f win32` dan linker `ld -m i386pe`.
+
+---
+
+## Build dan Menjalankan
+
+### 1. Clone Repository
 
 ```bash
-# Build kernel
-make clean && make
+git clone https://github.com/edwinkurniawan-ewq/mini-os.git
+```
 
-# Buat disk ATA 1 MB baru (menghapus data kas lama)
+Masuk ke direktori proyek:
+
+```bash
+cd mini-os
+```
+
+### 2. Build Kernel
+
+Bersihkan hasil kompilasi sebelumnya:
+
+```bash
+make clean
+```
+
+Kemudian lakukan kompilasi:
+
+```bash
+make
+```
+
+Hasil kompilasi akan disimpan di direktori `build/`.
+
+### 3. Membuat Disk Image
+
+```bash
 make disk
+```
 
-# Jalankan dengan disk ATA terpasang
+Perintah ini membuat disk image ATA virtual berukuran 1 MB.
+
+**Perhatian:** Perintah `make disk` membuat ulang disk image sehingga data yang tersimpan di image sebelumnya dapat hilang.
+
+### 4. Menjalankan Sistem Operasi
+
+```bash
 make run
 ```
 
-`make run` otomatis membuat `disk.img` bila belum ada dan menjalankan QEMU dengan
-`-drive file=disk.img,format=raw,if=ide`. Untuk menguji peringatan disk hilang,
-jalankan kernel tanpa opsi `-drive`.
+Perintah ini menjalankan WOWIT OS menggunakan emulator QEMU.
+
+### 5. Membersihkan Hasil Build
+
+```bash
+make clean
+```
+
+Perintah ini membersihkan direktori hasil kompilasi tanpa menghapus `disk.img`.
 
 ---
 
-## 6. Dokumentasi Penggunaan Generative AI
+## Pengujian
 
-Dalam proses pengembangan WOWIT OS, perangkat **Generative AI (Google Gemini & OpenCode)** dimanfaatkan sebagai asisten pengembangan dengan batasan dan tanggung jawab berikut:
-1. **Perancangan Arsitektur & Modularisasi:** Membantu menyusun pemisahan struktur direktori subsistem kernel, perancangan antarmuka pemisahan User/Kernel Mode, serta desain tata letak menu dan tabel VGA Text Mode.
-2. **Debugging Bare-Metal x86:** Membantu menganalisis konvensi pemanggilan fungsi Assembly-C, remapping PIC 8259 agar interupsi timer (IRQ0) tidak berbenturan dengan *polling* PS/2 keyboard/mouse, serta pencegahan *race condition* pada primitif sinkronisasi.
-3. **Validasi & Pengujian Manual:** Seluruh kode yang dihasilkan telah diaudit, dikompilasi ulang tanpa *warning*, dan diuji fungsionalitasnya secara langsung oleh tim pengembang melalui emulator QEMU.
+Pengujian subsistem dilakukan melalui menu Kernel Mode.
+
+Seluruh implementasi test harness berada di `tests/tests.c`.
+
+| Pengujian | Tujuan |
+|---|---|
+| Preemptive Scheduling | Menguji perpindahan konteks task melalui interupsi timer. |
+| Race Condition | Mengamati kehilangan pembaruan akibat akses bersamaan. |
+| Mutex | Menguji perlindungan resource bersama. |
+| Semaphore | Menguji koordinasi producer dan consumer. |
+| Deadlock | Menguji deteksi siklus ketergantungan resource. |
+| Memory Management | Menguji alokasi, pelepasan, OOM, dan coalescing. |
+| VFS | Menguji operasi berkas pada RAMDisk. |
+| Security | Menguji pembatasan hak akses dan audit log. |
+
+---
+
+## Dokumentasi AI
+
+Dalam proses pengembangan WOWIT OS, Generative AI digunakan sebagai alat bantu untuk:
+
+- Perancangan arsitektur modul.
+- Diskusi implementasi kernel.
+- Debugging kode C dan Assembly.
+- Penyusunan test harness.
+- Analisis hasil pengujian.
+- Penyusunan dokumentasi.
+
+Seluruh hasil bantuan AI tetap ditinjau dan diverifikasi oleh tim pengembang.
+
+Dokumentasi lebih lengkap mengenai penggunaan AI dapat dilihat pada:
+
+[docs/AI_USAGE.md](docs/AI_USAGE.md)
+
+---
+
+## Tim Pengembang
+
+Proyek WOWIT OS dikembangkan sebagai tugas besar mata kuliah Sistem Operasi, Program Studi Informatika, Institut Teknologi Kalimantan.
+
+| No. | Nama | Tanggung Jawab |
+|---|---|---|
+| 1 | Edwin Kurniawan Eka Julianda | Core, Driver, dan CLI |
+| 2 | Muhammad Rasya Semardatu | Thread dan Concurrency |
+| 3 | Andika Jusuf Jeremy Mustari | Memory Management dan VFS |
+
+---
+
+**WOWIT OS — Mini Bare-Metal Operating System**
+**Informatika, Institut Teknologi Kalimantan**
