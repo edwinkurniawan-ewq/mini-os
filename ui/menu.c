@@ -310,9 +310,13 @@ void menu_run(void) {
         } else if (pilihan[0] == '2' && pilihan[1] == '\0') {
             protect_set_mode(MODE_USER);
             finance_run();
+            /* Kembali dari User Mode: tampilkan lagi logo/banner OS. */
+            cli_init();
         } else if (pilihan[0] == '3' && pilihan[1] == '\0') {
             if (menu_kernel_login()) {
                 menu_kernel();
+                /* Keluar dari Kernel Mode: tampilkan lagi logo/banner OS. */
+                cli_init();
             }
         } else if (pilihan[0] == '\0') {
             continue;
