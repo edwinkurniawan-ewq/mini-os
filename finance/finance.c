@@ -1007,6 +1007,13 @@ static void ui_text(int x, int y, const char *s, int maxw, uint8_t color) {
     vga_screen_puts_at(x, y, buf, color);
 }
 
+/* Tulis integer rata kiri, dipadding spasi sampai width. */
+static void ui_int_left(int x, int y, int value, int width, uint8_t color) {
+    char buf[16];
+    ui_itoa(value, buf);
+    ui_text(x, y, buf, width, color);
+}
+
 static void ui_int_right(int x, int y, int value, int width, uint8_t color) {
     char buf[16];
     char out[16];
@@ -1061,7 +1068,7 @@ static void kas_dashboard_draw(void) {
     if (!kas_ui_drawn) {
         vga_screen_box(0, 0, 40, 10, "TRANSAKSI TERBARU", C_USER);
         vga_screen_box(40, 0, 40, 10, "AKTIVITAS THREAD", C_USER);
-        ui_text(2, 1, "ID +/-  NOMINAL    KETERANGAN", 36, C_DIM);
+        ui_text(2, 1, "ID  +/-  NOMINAL     KETERANGAN", 36, C_DIM);
         ui_text(42, 1, "THREAD      STATUS     CPU  MEM", 36, C_DIM);
         kas_ui_drawn = 1;
     }
@@ -1072,15 +1079,15 @@ static void kas_dashboard_draw(void) {
     for (int i = jumlah_data - 1; i >= 0 && y <= 8; i--) {
         if (!buku_kas[i].aktif) continue;
         ada = 1;
-        ui_int_right(2, y, buku_kas[i].id, 3, C_NORMAL);
+        ui_int_left(2, y, buku_kas[i].id, 4, C_NORMAL);
         {
             char tipe[2];
             tipe[0] = buku_kas[i].tipe;
             tipe[1] = '\0';
-            ui_text(6, y, tipe, 1, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
+            ui_text(6, y, tipe, 3, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
         }
-        ui_int_right(8, y, buku_kas[i].nominal, 10, C_NORMAL);
-        ui_text(19, y, buku_kas[i].ket, 19, C_NORMAL);
+        ui_int_left(11, y, buku_kas[i].nominal, 10, C_NORMAL);
+        ui_text(23, y, buku_kas[i].ket, 15, C_NORMAL);
         y++;
     }
     if (!ada) {
