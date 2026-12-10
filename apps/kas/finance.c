@@ -962,7 +962,7 @@ static void do_ekspor(void) {
 }
 
 /* =========================================================================
- * DASHBOARD USER MODE: panel thread (kiri) + transaksi (kanan)
+ * DASHBOARD USER MODE: panel kiri (transaksi) + panel kanan (thread)
  * ========================================================================= */
 
 static int ui_len(const char *s) {
@@ -1014,18 +1014,48 @@ static void ui_int_left(int x, int y, int value, int width, uint8_t color) {
     ui_text(x, y, buf, width, color);
 }
 
-static void ui_int_right(int x, int y, int value, int width, uint8_t color) {
-    char buf[16];
-    char out[16];
-    ui_itoa(value, buf);
-    int n = ui_len(buf);
-    int pad = width - n;
+/* Cetak waktu CPU dengan aman: 0s-999s, otomatis pindah ke menit (16m+) jika >= 1000s */
+static void ui_cpu_time(int x, int y, uint32_t sec) {
+    char num[16];
+    char out[6];
+    char unit = 's';
+    int val = (int)sec;
+
+    if (sec >= 1000) {
+        val = (int)(sec / 60);
+        unit = 'm';
+        if (val > 999) val = 999;
+    }
+
+    ui_itoa(val, num);
+    int n = ui_len(num);
+    int pad = 3 - n;
     int j = 0;
-    if (pad < 0) { pad = 0; n = width; }
-    for (int i = 0; i < pad && j < 15; i++) out[j++] = ' ';
-    for (int i = 0; i < n && j < 15; i++) out[j++] = buf[i];
+    for (int i = 0; i < pad; i++) out[j++] = ' ';
+    for (int i = 0; i < n && j < 3; i++) out[j++] = num[i];
     out[j] = '\0';
-    vga_screen_puts_at(x, y, out, color);
+
+    vga_screen_puts_at(x, y, out, C_NORMAL);
+    char ustr[2] = { unit, '\0' };
+    vga_screen_puts_at(x + 3, y, ustr, C_DIM);
+}
+
+/* Cetak memori rata kanan tepat sejajar di bawah header "MEM" (kolom 71..74) */
+static void ui_mem_kb(int x, int y, int kb) {
+    char num[16];
+    char out[6];
+    if (kb > 999) kb = 999;
+
+    ui_itoa(kb, num);
+    int n = ui_len(num);
+    int pad = 3 - n;
+    int j = 0;
+    for (int i = 0; i < pad; i++) out[j++] = ' ';
+    for (int i = 0; i < n && j < 3; i++) out[j++] = num[i];
+    out[j] = '\0';
+
+    vga_screen_puts_at(x, y, out, C_NORMAL);
+    vga_screen_puts_at(x + 3, y, "K", C_DIM);
 }
 
 static const char *ui_state_text(task_state_t st) {
@@ -1059,17 +1089,43 @@ static void ui_row_clear(int x, int y, int w) {
     vga_screen_puts_at(x, y, buf, C_NORMAL);
 }
 
+/* Cache state terakhir agar dashboard tidak menggambar ulang jutaan kali per detik */
+static uint32_t last_drawn_sec = 0xFFFFFFFFu;
+static int last_drawn_wait = -1;
+static int last_drawn_busy = -1;
+static int last_drawn_kbd = -1;
+
 static void kas_dashboard_draw(void) {
     int y;
 
     if (!kas_ui_active) return;
+
+    uint32_t now_tick = timer_get_ticks();
+    uint32_t now_sec = now_tick / 100;
+    int kbd_active = (uint32_t)(now_tick - kas_kbd_last_tick) < 20;
+
+    /* Jika border sudah ada dan tidak ada perubahan detik/status, istirahatkan CPU */
+    if (kas_ui_drawn &&
+        now_sec == last_drawn_sec &&
+        kas_ui_waiting == last_drawn_wait &&
+        kas_ui_busy == last_drawn_busy &&
+        kbd_active == last_drawn_kbd) {
+        __asm__ volatile("hlt");
+        return;
+    }
+
+    last_drawn_sec = now_sec;
+    last_drawn_wait = kas_ui_waiting;
+    last_drawn_busy = kas_ui_busy;
+    last_drawn_kbd = kbd_active;
 
     /* Gambar border sekali saja untuk menghindari flicker/glitch. */
     if (!kas_ui_drawn) {
         vga_screen_box(0, 0, 40, 10, "TRANSAKSI TERBARU", C_USER);
         vga_screen_box(40, 0, 40, 10, "AKTIVITAS THREAD", C_USER);
         ui_text(2, 1, "ID  +/-  NOMINAL     KETERANGAN", 36, C_DIM);
-        ui_text(42, 1, "THREAD      STATUS     CPU  MEM", 36, C_DIM);
+        /* Kolom sejajar: THREAD(42) STATUS(54) CPU(65..68) MEM(71..74) */
+        ui_text(42, 1, "THREAD      STATUS      CPU   MEM", 36, C_DIM);
         kas_ui_drawn = 1;
     }
 
@@ -1084,9 +1140,9 @@ static void kas_dashboard_draw(void) {
             char tipe[2];
             tipe[0] = buku_kas[i].tipe;
             tipe[1] = '\0';
-            ui_text(6, y, tipe, 3, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
+            ui_text(6, y, tipe, 5, buku_kas[i].tipe == '+' ? C_OK : C_KERNEL);
         }
-        ui_int_left(11, y, buku_kas[i].nominal, 10, C_NORMAL);
+        ui_int_left(11, y, buku_kas[i].nominal, 12, C_NORMAL);
         ui_text(23, y, buku_kas[i].ket, 15, C_NORMAL);
         y++;
     }
@@ -1097,8 +1153,6 @@ static void kas_dashboard_draw(void) {
     while (y <= 8) { ui_row_clear(2, y, 36); y++; }
 
     /* ---- Panel kanan: aktivitas thread + waktu/memori ---- */
-    uint32_t now_tick = timer_get_ticks();
-    int kbd_active = (uint32_t)(now_tick - kas_kbd_last_tick) < 20;
     const char *kbd_state;
     uint8_t kbd_color;
     if (kas_ui_waiting) {
@@ -1112,45 +1166,43 @@ static void kas_dashboard_draw(void) {
         kbd_color = C_USER;
     }
 
+    int used_kb = (int)(memory_get_used() / 1024);
+
     y = 2;
-    /* Kernel: selalu berjalan saat sistem aktif */
-    ui_text(42, y, "kernel", 11, C_NORMAL);
-    ui_text(54, y, "RUNNING", 10, C_OK);
-    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
-    ui_text(68, y, "s", 1, C_DIM);
-    ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
-    ui_text(74, y, "K", 1, C_DIM);
+    /* Kernel */
+    ui_text(42, y, "kernel", 12, C_NORMAL);
+    ui_text(54, y, "RUNNING", 11, C_OK);
+    ui_cpu_time(65, y, now_sec);
+    ui_text(69, y, "  ", 2, C_NORMAL);
+    ui_mem_kb(71, y, used_kb);
     y++;
 
     /* Terminal */
-    ui_text(42, y, "terminal", 11, C_NORMAL);
-    ui_text(54, y, kas_ui_waiting ? "WAITING" : "RUNNING", 10,
+    ui_text(42, y, "terminal", 12, C_NORMAL);
+    ui_text(54, y, kas_ui_waiting ? "WAITING" : "RUNNING", 11,
             kas_ui_waiting ? C_WARN : C_OK);
-    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
-    ui_text(68, y, "s", 1, C_DIM);
-    ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
-    ui_text(74, y, "K", 1, C_DIM);
+    ui_cpu_time(65, y, now_sec);
+    ui_text(69, y, "  ", 2, C_NORMAL);
+    ui_mem_kb(71, y, used_kb);
     y++;
 
-    /* Keyboard - sensitif terhadap I/O nyata */
-    ui_text(42, y, "keyboard", 11, C_NORMAL);
-    ui_text(54, y, kbd_state, 10, kbd_color);
-    ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
-    ui_text(68, y, "s", 1, C_DIM);
-    ui_int_right(70, y, 1, 4, C_NORMAL); /* buffer/driver I/O kecil */
-    ui_text(74, y, "K", 1, C_DIM);
+    /* Keyboard */
+    ui_text(42, y, "keyboard", 12, C_NORMAL);
+    ui_text(54, y, kbd_state, 11, kbd_color);
+    ui_cpu_time(65, y, now_sec);
+    ui_text(69, y, "  ", 2, C_NORMAL);
+    ui_mem_kb(71, y, 1);
     y++;
 
     /* Kas */
     {
         const char *kas_state = kas_ui_waiting ? "WAITING" : (kas_ui_busy ? "RUNNING" : "READY");
         uint8_t kas_color = kas_ui_waiting ? C_WARN : (kas_ui_busy ? C_OK : C_USER);
-        ui_text(42, y, "kas", 11, C_NORMAL);
-        ui_text(54, y, kas_state, 10, kas_color);
-        ui_int_right(65, y, (int)(now_tick / 100), 3, C_NORMAL);
-        ui_text(68, y, "s", 1, C_DIM);
-        ui_int_right(70, y, (int)(memory_get_used() / 1024), 4, C_NORMAL);
-        ui_text(74, y, "K", 1, C_DIM);
+        ui_text(42, y, "kas", 12, C_NORMAL);
+        ui_text(54, y, kas_state, 11, kas_color);
+        ui_cpu_time(65, y, now_sec);
+        ui_text(69, y, "  ", 2, C_NORMAL);
+        ui_mem_kb(71, y, used_kb);
         y++;
     }
 
@@ -1160,15 +1212,14 @@ static void kas_dashboard_draw(void) {
         for (int i = 0; i < total && y <= 7; i++) {
             tcb_t *t = task_get(i);
             if (!t || t->id == 0) continue;
-            ui_text(42, y, t->name[0] ? t->name : "task", 11, C_NORMAL);
-            ui_text(54, y, ui_state_text(t->state), 10, ui_state_color(t->state));
+            ui_text(42, y, t->name[0] ? t->name : "task", 12, C_NORMAL);
+            ui_text(54, y, ui_state_text(t->state), 11, ui_state_color(t->state));
             {
                 uint32_t elapsed = (now_tick - t->start_tick) / 100;
-                uint32_t memk = STACK_SIZE / 1024; /* footprint stack TCB per thread */
-                ui_int_right(65, y, (int)elapsed, 3, C_NORMAL);
-                ui_text(68, y, "s", 1, C_DIM);
-                ui_int_right(70, y, (int)memk, 4, C_NORMAL);
-                ui_text(74, y, "K", 1, C_DIM);
+                uint32_t memk = STACK_SIZE / 1024;
+                ui_cpu_time(65, y, elapsed);
+                ui_text(69, y, "  ", 2, C_NORMAL);
+                ui_mem_kb(71, y, (int)memk);
             }
             y++;
         }
@@ -1214,6 +1265,11 @@ void finance_run(void) {
     kas_ui_waiting = 0;
     kas_ui_busy = 0;
     kas_ui_drawn = 0;
+    kas_ui_drawn = 0;
+    last_drawn_sec = 0xFFFFFFFFu;
+    last_drawn_wait = -1;
+    last_drawn_busy = -1;
+    last_drawn_kbd = -1;
     kas_kbd_last_tick = timer_get_ticks();
     vga_set_console_top(10);
     vga_clear();
