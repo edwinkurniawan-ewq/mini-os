@@ -239,32 +239,40 @@ static void menu_kernel(void) {
                     }
                 }
                 task_preempt_demo();
+                task_record_activity("kernel", "uji Round Robin preemptive");
                 menu_pause();
             }
         } else if (pilihan[0] == '2' && pilihan[1] == '\0') {
             if (cli_require_kernel("Mutex")) {
                 test_race();
                 test_sync();
+                task_record_activity("kernel", "uji race condition & mutex");
                 menu_pause();
             }
         } else if (pilihan[0] == '3' && pilihan[1] == '\0') {
             if (cli_require_kernel("Deadlock")) {
                 test_deadlock();
+                task_record_activity("kernel", "uji deteksi & pencegahan deadlock");
                 menu_pause();
             }
         } else if (pilihan[0] == '4' && pilihan[1] == '\0') {
             if (cli_require_kernel("Memori")) {
                 test_malloc();
+                task_record_activity("kernel", "uji alokasi memori dinamis");
                 menu_pause();
             }
         } else if (pilihan[0] == '5' && pilihan[1] == '\0') {
             if (cli_require_kernel("VFS")) {
                 test_vfs();
                 vfs_list();
+                task_record_activity("kernel", "uji CRUD RAMDisk VFS");
                 menu_pause();
             }
         } else if (pilihan[0] == '6' && pilihan[1] == '\0') {
-            if (cli_require_kernel("Security")) menu_security();
+            if (cli_require_kernel("Security")) {
+                menu_security();
+                task_record_activity("kernel", "ubah hak akses security");
+            }
         } else if (pilihan[0] == '7' && pilihan[1] == '\0') {
             if (cli_require_kernel("Daftar thread")) {
                 task_print_threads();
