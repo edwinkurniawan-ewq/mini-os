@@ -139,6 +139,10 @@ void task_init(void) {
     task_clear_trace();
 }
 
+/* Forward declaration untuk snapshot registry thread */
+static void reg_sync_from_tcb(void);
+static void reg_upsert_tcb(int tcb_id, const char *name, const char *status);
+
 int task_create_pending(const char *name, void (*entry)(void)) {
     if (task_count >= MAX_TASKS) {
         vga_puts("[TASK] ERROR: task table full\n");
@@ -152,25 +156,9 @@ int task_create_pending(const char *name, void (*entry)(void)) {
     t->wait_kind = WAIT_NONE;
     k_strcpy(t->name, name, (int)sizeof(t->name));
 
-    /*
-     * Susun frame agar context_switch() bisa me-RET ke _isr_restore, lalu
-     * epilogue isr.asm melakukan popa + iretd masuk ke entry (ring0, IF=1).
-     *
-     * Layout dari t->esp (alamat terendah ke tertinggi):
-     *   edi/esi/ebp/ebx  -> 4 register yang di-pop context_switch
-     *   &_isr_restore    -> target ret context_switch
-     *   gs/fs/es/ds      -> pop oleh _isr_restore
-     *   edi..eax         -> popa (esp dummy dilewati)
-     *   int_no/err_code  -> add esp, 8
-     *   eip/cs/eflags    -> iretd (CPU tidak menumpuk SS/ESP untuk ring0)
-     *   &task_exit       -> ret otomatis saat entry function selesai
-     */
     extern uint32_t isr_restore;      /* dari boot/isr.asm */
 
     uint32_t *sp = (uint32_t *)(t->stack + STACK_SIZE);
-    /* Return address untuk entry(): jika fungsi worker return tanpa memanggil
-     * task_exit(), ia tetap di-terminasi dengan benar (tidak jatuh ke alamat
-     * acak di atas stack). */
     *--sp = (uint32_t)&task_exit;
     *--sp = 0x202;                    /* eflags: IF=1 */
     *--sp = 0x08;                     /* cs kernel code */
@@ -201,6 +189,9 @@ int task_create_pending(const char *name, void (*entry)(void)) {
     t->start_tick = timer_get_ticks();
     t->cpu_ticks  = 0;
 
+    /* Catat ke registry agar tetap terlihat di Daftar Thread setelah reset */
+    reg_upsert_tcb(t->id, t->name, "NEW");
+
     return t->id;                     /* masih TASK_NEW */
 }
 
@@ -208,6 +199,7 @@ void task_start(int id) {
     uint32_t flags = irq_save_disable();
     if (id > 0 && id < task_count && task_table[id].state == TASK_NEW) {
         task_table[id].state = TASK_READY;
+        reg_upsert_tcb(id, task_table[id].name, "READY");
     }
     irq_restore(flags);
 }
@@ -227,6 +219,7 @@ void task_exit(void) {
         current_task->state     = TASK_TERMINATED;
         current_task->wait_res  = NULL;
         current_task->wait_kind = WAIT_NONE;
+        reg_upsert_tcb(current_task->id, current_task->name, "TERMINATED");
     }
     yield_interrupt();
     for (;;) { __asm__ volatile ("hlt"); }
@@ -287,6 +280,9 @@ int task_run_until_blocked(void) {
 }
 
 void task_reset(void) {
+    /* Simpan status akhir semua thread aktif ke reg_list sebelum TCB dibersihkan */
+    reg_sync_from_tcb();
+
     uint32_t flags = irq_save_disable();
     for (int i = 1; i < task_count; i++) {
         task_table[i].state      = TASK_TERMINATED;
@@ -355,10 +351,13 @@ typedef struct {
 } activity_t;
 
 typedef struct {
-    int  t_num;
-    int  tcb_id;
-    char name[16];
-    char status[16];
+    int      t_num;
+    int      tcb_id;
+    char     name[16];
+    char     status[16];
+    uint32_t start_tick;
+    uint32_t end_tick;
+    int      active;
 } reg_thread_item_t;
 
 static reg_thread_item_t reg_list[MAX_REG_THREADS];
@@ -367,6 +366,63 @@ static int next_thread_id = 1;
 static activity_t activities[MAX_ACTIVITIES];
 static int activity_count = 0;
 static int activity_head = 0;
+
+static const char *state_label(task_state_t st) {
+    switch (st) {
+        case TASK_NEW:        return "NEW";
+        case TASK_READY:      return "READY";
+        case TASK_RUNNING:    return "RUNNING";
+        case TASK_WAITING:    return "WAITING";
+        case TASK_TERMINATED: return "TERMINATED";
+        default:              return "?";
+    }
+}
+
+/* Update atau tambahkan thread ke reg_list (menghindari duplikat nama yang sama) */
+static void reg_upsert_tcb(int tcb_id, const char *name, const char *status) {
+    if (!name || !name[0]) return;
+
+    for (int i = 0; i < reg_count; i++) {
+        /* Cocokkan berdasarkan nama agar pengujian ulang memperbarui baris yang sama */
+        int same = 1;
+        for (int k = 0; name[k] || reg_list[i].name[k]; k++) {
+            if (name[k] != reg_list[i].name[k]) { same = 0; break; }
+        }
+        if (same) {
+            reg_list[i].tcb_id = tcb_id;
+            k_strcpy(reg_list[i].status, status, (int)sizeof(reg_list[i].status));
+            if (status[0] == 'N' || status[0] == 'R') {
+                reg_list[i].start_tick = timer_get_ticks();
+                reg_list[i].active = 1;
+            } else {
+                reg_list[i].end_tick = timer_get_ticks();
+                reg_list[i].active = 0;
+            }
+            return;
+        }
+    }
+
+    if (reg_count >= MAX_REG_THREADS) return;
+    int id = next_thread_id++;
+    reg_thread_item_t *item = &reg_list[reg_count++];
+    item->t_num      = id;
+    item->tcb_id     = tcb_id;
+    item->start_tick = timer_get_ticks();
+    item->end_tick   = item->start_tick;
+    item->active     = 1;
+    k_strcpy(item->name, name, (int)sizeof(item->name));
+    k_strcpy(item->status, status, (int)sizeof(item->status));
+}
+
+static void reg_sync_from_tcb(void) {
+    for (int i = 1; i < task_count; i++) {
+        tcb_t *t = &task_table[i];
+        if (!t->name[0]) continue;
+        /* Jika masih WAITING saat reset dipanggil, berarti sempat deadlock/blocked */
+        const char *st = (t->state == TASK_WAITING) ? "DEADLOCKED" : state_label(t->state);
+        reg_upsert_tcb(t->id, t->name, st);
+    }
+}
 
 void task_record_activity(const char *name, const char *action) {
     activity_t *a = &activities[activity_head % MAX_ACTIVITIES];
@@ -381,15 +437,9 @@ void task_record_activity(const char *name, const char *action) {
 }
 
 static int reg_add(const char *name, int tcb_id) {
-    if (reg_count >= MAX_REG_THREADS) return -1;
-    int id = next_thread_id++;
-    reg_thread_item_t *item = &reg_list[reg_count++];
-    item->t_num  = id;
-    item->tcb_id = tcb_id;
-    k_strcpy(item->name, name, (int)sizeof(item->name));
-    k_strcpy(item->status, "NEW", (int)sizeof(item->status));
+    reg_upsert_tcb(tcb_id, name, "RUNNING");
     task_record_activity(name, "dibuat");
-    return id;
+    return next_thread_id - 1;
 }
 
 int task_register_logger_start(void) {
@@ -397,25 +447,9 @@ int task_register_logger_start(void) {
 }
 
 void task_register_logger_stop(int t_num) {
-    for (int i = 0; i < reg_count; i++) {
-        if (reg_list[i].t_num == t_num) {
-            k_strcpy(reg_list[i].status, "TERMINATED",
-                     (int)sizeof(reg_list[i].status));
-            task_record_activity(reg_list[i].name, "dihentikan");
-            break;
-        }
-    }
-}
-
-static const char *state_label(task_state_t st) {
-    switch (st) {
-        case TASK_NEW:        return "NEW";
-        case TASK_READY:      return "READY";
-        case TASK_RUNNING:    return "RUNNING";
-        case TASK_WAITING:    return "WAITING";
-        case TASK_TERMINATED: return "TERMINATED";
-        default:              return "?";
-    }
+    (void)t_num;
+    reg_upsert_tcb(-1, "Logger", "TERMINATED");
+    task_record_activity("Logger", "dihentikan");
 }
 
 static void print_pad(const char *text, int width) {
@@ -441,10 +475,10 @@ static void print_pad_int(int value, int width) {
 }
 
 void task_print_threads(void) {
-    int total = task_total();
     uint32_t now = timer_get_ticks();
     uint32_t used = (uint32_t)memory_get_used();
     uint32_t freeb = (uint32_t)memory_get_free();
+    uint32_t memk = STACK_SIZE / 1024;
 
     vga_set_color(C_TITLE);
     vga_puts("\n=== DAFTAR THREAD & AKTIVITAS ===\n");
@@ -463,15 +497,28 @@ void task_print_threads(void) {
     vga_puts("--  ---------------  ----------  --------  -------  --------\n");
     vga_set_color(C_NORMAL);
 
-    for (int i = 0; i < total; i++) {
-        tcb_t *t = task_get(i);
-        if (!t) continue;
-        uint32_t elapsed = (now - t->start_tick) / 100;
-        uint32_t memk = STACK_SIZE / 1024; /* footprint stack TCB */
+    /* 1. Tampilkan thread utama kernel (ID 0) */
+    {
+        tcb_t *t0 = task_get(0);
+        uint32_t elapsed = t0 ? (now - t0->start_tick) / 100 : (now / 100);
+        print_pad_int(0, 4);
+        print_pad("kernel", 17);
+        print_pad("RUNNING", 12);
+        print_pad_int((int)elapsed, 10);
+        print_pad_int((int)memk, 9);
+        print_pad_int((int)(freeb / 1024), 8);
+        vga_putc('\n');
+    }
 
-        print_pad_int(t->id, 4);
-        print_pad(t->name[0] ? t->name : "(anon)", 17);
-        print_pad(state_label(t->state), 12);
+    /* 2. Tampilkan seluruh thread worker & aplikasi yang pernah dibuat */
+    for (int i = 0; i < reg_count; i++) {
+        reg_thread_item_t *r = &reg_list[i];
+        uint32_t end_t = r->active ? now : r->end_tick;
+        uint32_t elapsed = (end_t >= r->start_tick) ? (end_t - r->start_tick) / 100 : 0;
+
+        print_pad_int(r->t_num, 4);
+        print_pad(r->name, 17);
+        print_pad(r->status, 12);
         print_pad_int((int)elapsed, 10);
         print_pad_int((int)memk, 9);
         print_pad_int((int)(freeb / 1024), 8);
